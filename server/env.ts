@@ -1,4 +1,8 @@
-import "dotenv/config";
+import { config as loadDotenv } from "dotenv";
+import { resolveEnvFile } from "./paths.js";
+
+const envPath = resolveEnvFile();
+if (envPath) loadDotenv({ path: envPath });
 
 function required(name: string): string {
   const value = process.env[name];

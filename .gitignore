@@ -10,6 +10,7 @@ node_modules/
 # Build output
 web/dist/
 server/dist/
+dist-package/
 *.tsbuildinfo
 
 # Logs

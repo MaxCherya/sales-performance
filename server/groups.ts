@@ -1,12 +1,8 @@
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { promises as fs } from "node:fs";
 import type { Group, GroupColor, GroupDoc } from "./types.js";
+import { resolveGroupsFile } from "./paths.js";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const GROUPS_PATH = path.resolve(__dirname, "../../groups.json");
+const GROUPS_PATH = resolveGroupsFile();
 const ALLOWED_COLORS: GroupColor[] = ["emerald", "violet", "amber", "sky", "rose", "teal"];
 
 function emptyDoc(): GroupDoc {

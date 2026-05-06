@@ -1,13 +1,10 @@
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import express from "express";
 import { env } from "./env.js";
 import { getHealth, getStats } from "./cache.js";
 import { startPolling } from "./poller.js";
 import { loadGroups, saveGroups } from "./groups.js";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+import { resolveWebDir } from "./paths.js";
 
 const app = express();
 
@@ -45,7 +42,7 @@ app.get("/api/stats", (req, res) => {
   res.json({ ...cached.data, cacheAgeMs: Date.now() - cached.updatedAt });
 });
 
-const webDist = path.resolve(__dirname, "../../web/dist");
+const webDist = resolveWebDir();
 app.use(express.static(webDist, { index: false, maxAge: "1h" }));
 app.get("*", (_req, res) => {
   res.sendFile(path.join(webDist, "index.html"));
