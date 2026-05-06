@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "updatedAt": "2026-05-06T08:48:48.319Z",
+  "groups": [
+    {
+      "id": "g1",
+      "name": "Sales",
+      "color": "emerald",
+      "memberExtIds": [
+        "3956749064",
+        "3659790064"
+      ]
+    }
+  ]
+}
