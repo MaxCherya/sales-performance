@@ -7,7 +7,7 @@ import { DirectionSplitChart } from "./components/DirectionSplitChart";
 import { LiveCallFeed } from "./components/LiveCallFeed";
 import { PerformanceDetails } from "./components/PerformanceDetails";
 import { GroupsBar } from "./components/GroupsBar";
-import { SelectionChips } from "./components/SelectionChips";
+import { FocusView } from "./components/FocusView";
 import { Skeleton } from "./components/ui/skeleton";
 import { useStats } from "./hooks/use-stats";
 import { useUiStore } from "./stores/ui-store";
@@ -56,10 +56,24 @@ export default function App() {
           <DashboardSkeleton />
           <Skeleton className="h-64 rounded-xl" />
         </>
+      ) : filtered ? (
+        <>
+          <GroupsBar allReps={data.reps} />
+          <KpiGrid stats={scoped} />
+          <FocusView
+            scopedStats={scoped}
+            allReps={data.reps}
+            totalUnfilteredCalls={data.calls.length}
+          />
+          <DashboardFooter
+            windowStart={data.windowStart}
+            windowEnd={data.windowEnd}
+            generatedAt={data.generatedAt}
+          />
+        </>
       ) : (
         <>
           <GroupsBar allReps={data.reps} />
-          <SelectionChips allReps={data.reps} />
           <KpiGrid stats={scoped} />
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
@@ -73,39 +87,57 @@ export default function App() {
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
             <div className="lg:col-span-3">
-              {range === "today" ? (
+              {scoped.hourly.length > 0 ? (
                 <CallsByHourChart stats={scoped} />
               ) : (
                 <DirectionSplitChart stats={scoped} />
               )}
             </div>
             <div className="lg:col-span-2">
-              {range === "today" ? (
+              {scoped.hourly.length > 0 ? (
                 <DirectionSplitChart stats={scoped} />
               ) : (
-                <PlaceholderWeek totalCalls={scoped.totals.calls} />
+                <PlaceholderWindow totalCalls={scoped.totals.calls} />
               )}
             </div>
           </div>
 
           <LiveCallFeed
             calls={scoped.calls}
-            filtered={filtered}
+            filtered={false}
             totalUnfiltered={data.calls.length}
           />
 
-          <footer className="mt-2 text-center text-xs text-muted-foreground">
-            Window {new Date(data.windowStart).toLocaleString()} →{" "}
-            {new Date(data.windowEnd).toLocaleString()} · generated{" "}
-            {new Date(data.generatedAt).toLocaleTimeString()}
-          </footer>
+          <DashboardFooter
+            windowStart={data.windowStart}
+            windowEnd={data.windowEnd}
+            generatedAt={data.generatedAt}
+          />
         </>
       )}
     </div>
   );
 }
 
-function PlaceholderWeek({ totalCalls }: { totalCalls: number }) {
+function DashboardFooter({
+  windowStart,
+  windowEnd,
+  generatedAt,
+}: {
+  windowStart: string;
+  windowEnd: string;
+  generatedAt: string;
+}) {
+  return (
+    <footer className="mt-2 text-center text-xs text-muted-foreground">
+      Window {new Date(windowStart).toLocaleString()} →{" "}
+      {new Date(windowEnd).toLocaleString()} · generated{" "}
+      {new Date(generatedAt).toLocaleTimeString()}
+    </footer>
+  );
+}
+
+function PlaceholderWindow({ totalCalls }: { totalCalls: number }) {
   return (
     <div className="flex h-full min-h-[260px] items-center justify-center rounded-xl border border-white/5 bg-card/50 text-sm text-muted-foreground">
       <div className="text-center">

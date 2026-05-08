@@ -83,8 +83,25 @@ export interface CallItem {
   connected: boolean;
 }
 
+export type TimeRange =
+  | "today"
+  | "yesterday"
+  | "week"
+  | "month"
+  | "thisMonth"
+  | "lastMonth";
+
+export const ALL_RANGES: TimeRange[] = [
+  "today",
+  "yesterday",
+  "week",
+  "month",
+  "thisMonth",
+  "lastMonth",
+];
+
 export interface AggregatedStats {
-  range: "today" | "week";
+  range: TimeRange;
   generatedAt: string;
   windowStart: string;
   windowEnd: string;
@@ -127,7 +144,7 @@ export interface GroupDoc {
 export interface HealthInfo {
   ok: boolean;
   tokenValid: boolean;
-  cacheAgeMs: { today: number | null; week: number | null };
+  cacheAgeMs: Partial<Record<TimeRange, number | null>>;
   errorCount: number;
   lastError: string | null;
   lastErrorAt: string | null;

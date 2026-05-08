@@ -27,7 +27,7 @@ export function ConnectionStatus({
     return () => clearInterval(id);
   }, []);
 
-  const cacheAge = ageMs(generatedAt) ?? health?.cacheAgeMs[range] ?? null;
+  const cacheAge = ageMs(generatedAt) ?? health?.cacheAgeMs?.[range] ?? null;
 
   let tone: Tone = "amber";
   let text = "Warming up";

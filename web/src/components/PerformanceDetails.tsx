@@ -139,7 +139,7 @@ export function PerformanceDetails({
               label="Avg inbound length"
               value={m.avgInboundSec === null ? "—" : formatDuration(m.avgInboundSec)}
             />
-            {scopedStats.range === "today" && (
+            {scopedStats.hourly.length > 0 && (
               <MetricRow
                 icon={<TrendingUp className="h-3.5 w-3.5" />}
                 label="Peak hour"

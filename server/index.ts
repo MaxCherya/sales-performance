@@ -2,9 +2,15 @@ import path from "node:path";
 import express from "express";
 import { env } from "./env.js";
 import { getHealth, getStats } from "./cache.js";
-import { startPolling } from "./poller.js";
+import { ensureFresh, startPolling } from "./poller.js";
 import { loadGroups, saveGroups } from "./groups.js";
 import { resolveWebDir } from "./paths.js";
+import { ALL_RANGES, type TimeRange } from "./types.js";
+
+const RANGE_SET = new Set<string>(ALL_RANGES);
+function parseRange(input: unknown): TimeRange {
+  return typeof input === "string" && RANGE_SET.has(input) ? (input as TimeRange) : "today";
+}
 
 const app = express();
 
@@ -32,14 +38,19 @@ app.put("/api/groups", async (req, res, next) => {
   }
 });
 
-app.get("/api/stats", (req, res) => {
-  const range = req.query.range === "week" ? "week" : "today";
-  const cached = getStats(range);
-  if (!cached) {
-    res.status(503).json({ error: "warming up", range });
-    return;
+app.get("/api/stats", async (req, res, next) => {
+  try {
+    const range = parseRange(req.query.range);
+    await ensureFresh(range);
+    const cached = getStats(range);
+    if (!cached) {
+      res.status(503).json({ error: "warming up", range });
+      return;
+    }
+    res.json({ ...cached.data, cacheAgeMs: Date.now() - cached.updatedAt });
+  } catch (err) {
+    next(err);
   }
-  res.json({ ...cached.data, cacheAgeMs: Date.now() - cached.updatedAt });
 });
 
 const webDist = resolveWebDir();

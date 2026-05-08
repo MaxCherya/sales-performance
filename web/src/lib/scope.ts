@@ -27,17 +27,17 @@ export function scopeStats(
   const connectRate = attempts === 0 ? 0 : connected / attempts;
   const avgDurationSec = connected === 0 ? 0 : Math.round(totalTalkSec / connected);
 
-  const hourly =
-    stats.range === "today"
-      ? Array.from({ length: 24 }, (_, h) => ({
-          hour: h,
-          outbound: 0,
-          inbound: 0,
-          missed: 0,
-        }))
-      : [];
+  const hasHourly = stats.hourly.length > 0;
+  const hourly = hasHourly
+    ? Array.from({ length: 24 }, (_, h) => ({
+        hour: h,
+        outbound: 0,
+        inbound: 0,
+        missed: 0,
+      }))
+    : [];
 
-  if (stats.range === "today") {
+  if (hasHourly) {
     for (const c of calls) {
       const h = new Date(c.startTime).getHours();
       const bucket = hourly[h];

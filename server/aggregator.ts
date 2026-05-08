@@ -4,6 +4,7 @@ import type {
   RcCallRecord,
   RcExtension,
   RepStats,
+  TimeRange,
 } from "./types.js";
 
 const MAX_CALLS_IN_RESPONSE = 1000;
@@ -84,11 +85,12 @@ function isConnected(record: RcCallRecord): boolean {
 }
 
 export function aggregate(
-  range: "today" | "week",
+  range: TimeRange,
   records: RcCallRecord[],
   extMap: Map<string, string>,
   windowStart: Date,
   windowEnd: Date,
+  includeHourly: boolean,
 ): AggregatedStats {
   const buckets = new Map<string, RepBucket>();
   const hourly = Array.from({ length: 24 }, (_, h) => ({
@@ -138,7 +140,7 @@ export function aggregate(
       bucket.outboundTotal += 1;
       totals.outbound += 1;
       if (connected) bucket.outboundConnected += 1;
-      if (range === "today") hourly[new Date(rec.startTime).getHours()]!.outbound += 1;
+      if (includeHourly) hourly[new Date(rec.startTime).getHours()]!.outbound += 1;
     } else {
       bucket.inboundTotal += 1;
       totals.inbound += 1;
@@ -146,8 +148,8 @@ export function aggregate(
       if (missed) {
         bucket.missed += 1;
         totals.missed += 1;
-        if (range === "today") hourly[new Date(rec.startTime).getHours()]!.missed += 1;
-      } else if (range === "today") {
+        if (includeHourly) hourly[new Date(rec.startTime).getHours()]!.missed += 1;
+      } else if (includeHourly) {
         hourly[new Date(rec.startTime).getHours()]!.inbound += 1;
       }
     }
@@ -232,7 +234,7 @@ export function aggregate(
       activeReps: reps.length,
     },
     reps,
-    hourly: range === "today" ? hourly : [],
+    hourly: includeHourly ? hourly : [],
     calls,
   };
 }

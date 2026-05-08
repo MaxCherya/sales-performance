@@ -1,4 +1,4 @@
-import type { AggregatedStats, GroupDoc, HealthInfo } from "./types";
+import type { AggregatedStats, GroupDoc, HealthInfo, TimeRange } from "./types";
 
 async function jsonOrThrow<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -8,7 +8,7 @@ async function jsonOrThrow<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export async function fetchStats(range: "today" | "week"): Promise<AggregatedStats> {
+export async function fetchStats(range: TimeRange): Promise<AggregatedStats> {
   const res = await fetch(`/api/stats?range=${range}`, { cache: "no-store" });
   return jsonOrThrow<AggregatedStats>(res);
 }

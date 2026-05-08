@@ -1,8 +1,13 @@
-import type { AggregatedStats, HealthInfo } from "./types.js";
+import type { AggregatedStats, HealthInfo, TimeRange } from "./types.js";
+import { ALL_RANGES } from "./types.js";
+
+interface CacheEntry {
+  data: AggregatedStats;
+  updatedAt: number;
+}
 
 interface CacheState {
-  today: { data: AggregatedStats; updatedAt: number } | null;
-  week: { data: AggregatedStats; updatedAt: number } | null;
+  ranges: Partial<Record<TimeRange, CacheEntry | null>>;
   errorCount: number;
   lastError: string | null;
   lastErrorAt: number | null;
@@ -10,20 +15,19 @@ interface CacheState {
 }
 
 const state: CacheState = {
-  today: null,
-  week: null,
+  ranges: {},
   errorCount: 0,
   lastError: null,
   lastErrorAt: null,
   tokenValid: false,
 };
 
-export function setStats(range: "today" | "week", data: AggregatedStats): void {
-  state[range] = { data, updatedAt: Date.now() };
+export function setStats(range: TimeRange, data: AggregatedStats): void {
+  state.ranges[range] = { data, updatedAt: Date.now() };
 }
 
-export function getStats(range: "today" | "week"): { data: AggregatedStats; updatedAt: number } | null {
-  return state[range];
+export function getStats(range: TimeRange): CacheEntry | null {
+  return state.ranges[range] ?? null;
 }
 
 export function recordError(err: unknown): void {
@@ -42,13 +46,16 @@ export function setTokenValid(valid: boolean): void {
 
 export function getHealth(): HealthInfo {
   const now = Date.now();
+  const cacheAgeMs: Partial<Record<TimeRange, number | null>> = {};
+  for (const r of ALL_RANGES) {
+    const entry = state.ranges[r];
+    cacheAgeMs[r] = entry ? now - entry.updatedAt : null;
+  }
+  const anyCached = Object.values(state.ranges).some((e) => e !== null && e !== undefined);
   return {
-    ok: state.tokenValid && (state.today !== null || state.week !== null),
+    ok: state.tokenValid && anyCached,
     tokenValid: state.tokenValid,
-    cacheAgeMs: {
-      today: state.today ? now - state.today.updatedAt : null,
-      week: state.week ? now - state.week.updatedAt : null,
-    },
+    cacheAgeMs,
     errorCount: state.errorCount,
     lastError: state.lastError,
     lastErrorAt: state.lastErrorAt ? new Date(state.lastErrorAt).toISOString() : null,

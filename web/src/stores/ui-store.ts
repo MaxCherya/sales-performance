@@ -1,6 +1,7 @@
 import { create } from "zustand";
+import type { TimeRange } from "@/lib/types";
 
-export type TimeRange = "today" | "week";
+export type { TimeRange } from "@/lib/types";
 export type SortKey = "calls" | "talkTime" | "connectRate" | "missed";
 
 interface UiState {

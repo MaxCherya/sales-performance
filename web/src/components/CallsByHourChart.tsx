@@ -50,7 +50,7 @@ function ChartTooltip({
 }
 
 export function CallsByHourChart({ stats }: { stats: AggregatedStats }) {
-  if (stats.range !== "today" || stats.hourly.length === 0) return null;
+  if (stats.hourly.length === 0) return null;
 
   return (
     <Card className="h-full">
