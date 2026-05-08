@@ -84,6 +84,18 @@ function isConnected(record: RcCallRecord): boolean {
   return record.duration > 0;
 }
 
+function hasRecording(record: RcCallRecord): boolean {
+  // Recording metadata can sit on the top-level record OR on individual legs
+  // depending on RC's response shape. Either signals the audio is fetchable.
+  if (record.recording?.id) return true;
+  if (record.legs) {
+    for (const leg of record.legs) {
+      if (leg.recording?.id) return true;
+    }
+  }
+  return false;
+}
+
 export function aggregate(
   range: TimeRange,
   records: RcCallRecord[],
@@ -215,6 +227,7 @@ export function aggregate(
       counterpartyNumber: cp.number,
       missed: isMissed(rec),
       connected: isConnected(rec),
+      hasRecording: hasRecording(rec),
     };
   });
 

@@ -1,5 +1,22 @@
 import type { AggregatedStats, GroupDoc, HealthInfo, TimeRange } from "./types";
 
+export interface IntegrationRow {
+  id: string;
+  provider: "RINGCENTRAL";
+  status: "CONNECTED" | "DISCONNECTED" | "ERROR";
+  lastSyncedAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConnectRingCentralInput {
+  clientId: string;
+  clientSecret: string;
+  jwt: string;
+  server: string;
+}
+
 async function jsonOrThrow<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -8,26 +25,253 @@ async function jsonOrThrow<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+const FETCH_DEFAULTS: RequestInit = { cache: "no-store", credentials: "include" };
+
 export async function fetchStats(range: TimeRange): Promise<AggregatedStats> {
-  const res = await fetch(`/api/stats?range=${range}`, { cache: "no-store" });
+  const res = await fetch(`/api/stats?range=${range}`, FETCH_DEFAULTS);
   return jsonOrThrow<AggregatedStats>(res);
 }
 
 export async function fetchHealth(): Promise<HealthInfo> {
-  const res = await fetch(`/api/health`, { cache: "no-store" });
+  const res = await fetch(`/api/health`, FETCH_DEFAULTS);
   return jsonOrThrow<HealthInfo>(res);
 }
 
 export async function fetchGroups(): Promise<GroupDoc> {
-  const res = await fetch(`/api/groups`, { cache: "no-store" });
+  const res = await fetch(`/api/groups`, FETCH_DEFAULTS);
   return jsonOrThrow<GroupDoc>(res);
 }
 
 export async function saveGroups(doc: GroupDoc): Promise<GroupDoc> {
   const res = await fetch(`/api/groups`, {
+    ...FETCH_DEFAULTS,
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(doc),
   });
   return jsonOrThrow<GroupDoc>(res);
+}
+
+export async function listIntegrations(): Promise<{ integrations: IntegrationRow[] }> {
+  const res = await fetch(`/api/integrations`, FETCH_DEFAULTS);
+  return jsonOrThrow(res);
+}
+
+export async function connectRingCentral(
+  input: ConnectRingCentralInput,
+): Promise<{ id: string; provider: string; status: string }> {
+  const res = await fetch(`/api/integrations/ringcentral`, {
+    ...FETCH_DEFAULTS,
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || body.error || `API ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function disconnectRingCentral(): Promise<void> {
+  const res = await fetch(`/api/integrations/ringcentral`, {
+    ...FETCH_DEFAULTS,
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+}
+
+// ─── team ────────────────────────────────────────────────────────────────────
+
+export interface TeamMember {
+  id: string;
+  role: "owner" | "admin" | "member";
+  createdAt: string;
+  userId: string;
+  user: { id: string; name: string; email: string; image: string | null; createdAt: string };
+}
+
+export interface TeamInvitation {
+  id: string;
+  email: string;
+  role: string;
+  expiresAt: string;
+  inviter: { name: string; email: string } | null;
+}
+
+export async function listTeam(): Promise<{ members: TeamMember[]; invitations: TeamInvitation[] }> {
+  const res = await fetch(`/api/team/members`, FETCH_DEFAULTS);
+  return jsonOrThrow(res);
+}
+
+export async function inviteMember(input: {
+  email: string;
+  role: "admin" | "member";
+}): Promise<TeamInvitation> {
+  const res = await fetch(`/api/team/invitations`, {
+    ...FETCH_DEFAULTS,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `API ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function revokeInvitation(id: string): Promise<void> {
+  const res = await fetch(`/api/team/invitations/${id}`, {
+    ...FETCH_DEFAULTS,
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+}
+
+export async function changeMemberRole(
+  id: string,
+  role: "owner" | "admin" | "member",
+): Promise<void> {
+  const res = await fetch(`/api/team/members/${id}`, {
+    ...FETCH_DEFAULTS,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role }),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `API ${res.status}`);
+  }
+}
+
+export async function removeMember(id: string): Promise<void> {
+  const res = await fetch(`/api/team/members/${id}`, {
+    ...FETCH_DEFAULTS,
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `API ${res.status}`);
+  }
+}
+
+// ─── TV tokens ───────────────────────────────────────────────────────────────
+
+export interface TvTokenRow {
+  id: string;
+  name: string;
+  token: string;
+  groupIds: string[];
+  expiresAt: string | null;
+  revokedAt: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+  createdBy: { name: string; email: string } | null;
+}
+
+export async function listTvTokens(): Promise<{ tokens: TvTokenRow[] }> {
+  const res = await fetch(`/api/tv/tokens`, FETCH_DEFAULTS);
+  return jsonOrThrow(res);
+}
+
+export async function createTvToken(input: {
+  name: string;
+  expiresInDays?: number;
+  groupIds?: string[];
+}): Promise<TvTokenRow> {
+  const res = await fetch(`/api/tv/tokens`, {
+    ...FETCH_DEFAULTS,
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+  return res.json();
+}
+
+export async function revokeTvToken(id: string): Promise<void> {
+  const res = await fetch(`/api/tv/tokens/${id}`, {
+    ...FETCH_DEFAULTS,
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+}
+
+export async function fetchTvData(
+  token: string,
+  range: TimeRange,
+): Promise<AggregatedStats & { tokenName: string; scopedGroups: string[]; cacheAgeMs?: number }> {
+  const res = await fetch(`/api/tv/data?token=${encodeURIComponent(token)}&range=${range}`, {
+    cache: "no-store",
+  });
+  return jsonOrThrow(res);
+}
+
+// ─── call detail ─────────────────────────────────────────────────────────────
+
+export interface CallDetail {
+  id: string;
+  sessionId?: string;
+  startTime: string;
+  duration: number;
+  type: string;
+  direction: "Inbound" | "Outbound";
+  result: string;
+  from?: { phoneNumber?: string; name?: string; extensionNumber?: string };
+  to?: { phoneNumber?: string; name?: string; extensionNumber?: string };
+  legs?: Array<{
+    startTime: string;
+    duration: number;
+    direction: "Inbound" | "Outbound";
+    result: string;
+    from?: { phoneNumber?: string; name?: string; extensionNumber?: string };
+    to?: { phoneNumber?: string; name?: string; extensionNumber?: string };
+    extension?: { id: string };
+    recording?: { id: string; type: string; contentUri?: string };
+  }>;
+  recording?: { id: string; type: string; contentUri?: string };
+}
+
+export async function fetchCallDetail(id: string): Promise<{ call: CallDetail }> {
+  const res = await fetch(`/api/calls/${encodeURIComponent(id)}`, FETCH_DEFAULTS);
+  return jsonOrThrow(res);
+}
+
+export function recordingUrl(recordingId: string): string {
+  return `/api/calls/recordings/${encodeURIComponent(recordingId)}`;
+}
+
+// ─── org ─────────────────────────────────────────────────────────────────────
+
+export interface OrgInfo {
+  id: string;
+  name: string;
+  slug: string;
+  logo: string | null;
+  createdAt: string;
+  _count: { members: number; invitations: number };
+}
+
+export async function fetchOrg(): Promise<{ org: OrgInfo }> {
+  const res = await fetch(`/api/org`, FETCH_DEFAULTS);
+  return jsonOrThrow(res);
+}
+
+export async function updateOrg(input: {
+  name?: string;
+  slug?: string;
+  logo?: string | null;
+}): Promise<{ org: { id: string; name: string; slug: string; logo: string | null } }> {
+  const res = await fetch(`/api/org`, {
+    ...FETCH_DEFAULTS,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `API ${res.status}`);
+  }
+  return res.json();
 }

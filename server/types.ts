@@ -7,6 +7,12 @@ export interface RcParty {
   extensionId?: string;
 }
 
+export interface RcRecording {
+  id: string;
+  type: string;
+  contentUri?: string;
+}
+
 export interface RcCallLeg {
   startTime: string;
   duration: number;
@@ -15,6 +21,7 @@ export interface RcCallLeg {
   from?: RcParty;
   to?: RcParty;
   extension?: { id: string; uri?: string };
+  recording?: RcRecording;
 }
 
 export interface RcCallRecord {
@@ -30,6 +37,7 @@ export interface RcCallRecord {
   to?: RcParty;
   extension?: { id: string; uri?: string };
   legs?: RcCallLeg[];
+  recording?: RcRecording;
 }
 
 export interface RcCallLogResponse {
@@ -81,6 +89,7 @@ export interface CallItem {
   counterpartyNumber: string;
   missed: boolean;
   connected: boolean;
+  hasRecording: boolean;
 }
 
 export type TimeRange =

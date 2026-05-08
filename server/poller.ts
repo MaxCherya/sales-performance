@@ -1,8 +1,11 @@
 import { aggregate, buildExtensionMap } from "./aggregator.js";
-import { clearError, getStats, recordError, setStats } from "./cache.js";
+import { clearError, getStats, recordError, setStats, setTokenValid } from "./cache.js";
 import { rangeWindow } from "./dateRange.js";
+import { prisma } from "./db.js";
+import { decryptJson } from "./crypto.js";
 import { env } from "./env.js";
-import { fetchCallLog, fetchUserExtensions, getAccessToken } from "./ringcentral.js";
+import { logger } from "./logger.js";
+import { RcClient, type RingCentralCredentials } from "./ringcentral.js";
 import type { RcExtension, TimeRange } from "./types.js";
 
 interface ExtensionCache {
@@ -10,83 +13,205 @@ interface ExtensionCache {
   fetchedAt: number;
 }
 
-let extensionCache: ExtensionCache | null = null;
+const extensionCache = new Map<string, ExtensionCache>();
 const EXT_TTL_MS = 60 * 60_000;
 
-const inflight = new Map<TimeRange, Promise<void>>();
+const inflight = new Map<string, Promise<void>>();
+const orgClients = new Map<string, RcClient>();
 
-async function getExtensionMap(): Promise<Map<string, string>> {
-  const now = Date.now();
-  if (!extensionCache || now - extensionCache.fetchedAt > EXT_TTL_MS) {
-    const records = await fetchUserExtensions();
-    extensionCache = { records, fetchedAt: now };
-  }
-  return buildExtensionMap(extensionCache.records);
+interface OrgScheduler {
+  intervals: NodeJS.Timeout[];
 }
 
-async function fetchAndCacheRange(range: TimeRange): Promise<void> {
+const schedulers = new Map<string, OrgScheduler>();
+
+export function invalidateRcClient(orgId: string): void {
+  orgClients.delete(orgId);
+  extensionCache.delete(orgId);
+}
+
+async function loadClient(orgId: string): Promise<RcClient | null> {
+  const integration = await prisma.integration.findUnique({
+    where: {
+      organizationId_provider: { organizationId: orgId, provider: "RINGCENTRAL" },
+    },
+  });
+  if (!integration || integration.status !== "CONNECTED") {
+    setTokenValid(orgId, false);
+    return null;
+  }
+  const creds = decryptJson<RingCentralCredentials>(
+    Buffer.from(integration.encryptedCredentials),
+  );
+  const client = new RcClient(creds);
+  client.onTokenValidChange = (valid) => setTokenValid(orgId, valid);
+  return client;
+}
+
+async function getClient(orgId: string): Promise<RcClient | null> {
+  const cached = orgClients.get(orgId);
+  if (cached) return cached;
+  const fresh = await loadClient(orgId);
+  if (fresh) orgClients.set(orgId, fresh);
+  return fresh;
+}
+
+/** Public accessor for the per-org RC client (used by the recording proxy). */
+export function getOrgRcClient(orgId: string): Promise<RcClient | null> {
+  return getClient(orgId);
+}
+
+async function getExtensionMap(
+  orgId: string,
+  client: RcClient,
+): Promise<Map<string, string>> {
+  const now = Date.now();
+  const cached = extensionCache.get(orgId);
+  if (!cached || now - cached.fetchedAt > EXT_TTL_MS) {
+    const records = await client.fetchUserExtensions();
+    extensionCache.set(orgId, { records, fetchedAt: now });
+    return buildExtensionMap(records);
+  }
+  return buildExtensionMap(cached.records);
+}
+
+async function fetchAndCacheRange(orgId: string, range: TimeRange): Promise<void> {
+  const client = await getClient(orgId);
+  if (!client) {
+    logger.debug({ orgId, range }, "poll_skipped_no_integration");
+    return;
+  }
   const win = rangeWindow(range);
   try {
-    const extMap = await getExtensionMap();
-    const records = await fetchCallLog({
+    const extMap = await getExtensionMap(orgId, client);
+    const records = await client.fetchCallLog({
       dateFrom: win.start,
       dateTo: win.end,
       maxPages: win.maxPages,
     });
     const stats = aggregate(range, records, extMap, win.start, win.end, win.includeHourly);
-    setStats(range, stats);
+    setStats(orgId, range, stats, records);
     clearError();
-    console.log(
-      `[poll] ${range}: ${records.length} records, ${stats.totals.activeReps} reps, ${stats.totals.calls} calls`,
+    await prisma.integration
+      .update({
+        where: {
+          organizationId_provider: { organizationId: orgId, provider: "RINGCENTRAL" },
+        },
+        data: { lastSyncedAt: new Date(), lastError: null },
+      })
+      .catch(() => {});
+    logger.info(
+      {
+        orgId,
+        range,
+        records: records.length,
+        activeReps: stats.totals.activeReps,
+        calls: stats.totals.calls,
+      },
+      "poll_completed",
     );
   } catch (err) {
     recordError(err);
-    console.error(`[poll] ${range} failed:`, err instanceof Error ? err.message : err);
+    const msg = err instanceof Error ? err.message : String(err);
+    // Record the error message but keep the integration CONNECTED. Transient
+    // RC errors (429, 5xx, network) are routine; we don't want a single bad
+    // poll to disconnect the customer. Status-flips happen only when the
+    // user explicitly disconnects or when JWT exchange itself fails.
+    await prisma.integration
+      .update({
+        where: {
+          organizationId_provider: { organizationId: orgId, provider: "RINGCENTRAL" },
+        },
+        data: { lastError: msg.slice(0, 500) },
+      })
+      .catch(() => {});
+    logger.error({ err, orgId, range }, "poll_failed");
     throw err;
   }
 }
 
-export async function refreshRange(range: TimeRange): Promise<void> {
-  const existing = inflight.get(range);
+export async function refreshRange(orgId: string, range: TimeRange): Promise<void> {
+  const key = `${orgId}::${range}`;
+  const existing = inflight.get(key);
   if (existing) return existing;
-  const promise = fetchAndCacheRange(range).finally(() => {
-    inflight.delete(range);
+  const promise = fetchAndCacheRange(orgId, range).finally(() => {
+    inflight.delete(key);
   });
-  inflight.set(range, promise);
+  inflight.set(key, promise);
   return promise;
 }
 
 /**
  * Returns cache if fresh, otherwise refetches. Used by the API route to lazily
- * populate non-live ranges on demand.
+ * populate non-live ranges (and warm up orgs whose schedulers haven't run yet).
  */
-export async function ensureFresh(range: TimeRange): Promise<void> {
+export async function ensureFresh(orgId: string, range: TimeRange): Promise<void> {
   const win = rangeWindow(range);
-  const cached = getStats(range);
+  const cached = getStats(orgId, range);
   if (cached && Date.now() - cached.updatedAt < win.freshMs) return;
   try {
-    await refreshRange(range);
+    await refreshRange(orgId, range);
   } catch {
     // swallow — caller checks getStats() after
   }
 }
 
-export async function startPolling(): Promise<void> {
-  try {
-    await getAccessToken();
-    console.log("[poll] initial JWT exchange OK");
-  } catch (err) {
-    recordError(err);
-    console.error("[poll] initial token exchange failed:", err instanceof Error ? err.message : err);
+export async function startScheduler(orgId: string): Promise<void> {
+  stopScheduler(orgId);
+  invalidateRcClient(orgId);
+
+  const client = await getClient(orgId);
+  if (!client) {
+    logger.warn({ orgId }, "scheduler_skipped_no_integration");
+    return;
   }
 
-  refreshRange("today").catch(() => {});
-  refreshRange("week").catch(() => {});
+  try {
+    await client.getAccessToken();
+    logger.info({ orgId }, "rc_jwt_exchange_ok");
+  } catch (err) {
+    logger.error({ err, orgId }, "rc_jwt_exchange_failed");
+    return;
+  }
 
-  setInterval(() => {
-    refreshRange("today").catch(() => {});
-  }, env.POLL_INTERVAL_MS);
-  setInterval(() => {
-    refreshRange("week").catch(() => {});
-  }, env.WEEK_POLL_INTERVAL_MS);
+  refreshRange(orgId, "today").catch(() => {});
+  refreshRange(orgId, "week").catch(() => {});
+
+  const intervals: NodeJS.Timeout[] = [
+    setInterval(() => {
+      refreshRange(orgId, "today").catch(() => {});
+    }, env.POLL_INTERVAL_MS),
+    setInterval(() => {
+      refreshRange(orgId, "week").catch(() => {});
+    }, env.WEEK_POLL_INTERVAL_MS),
+  ];
+
+  schedulers.set(orgId, { intervals });
+  logger.info({ orgId }, "scheduler_started");
+}
+
+export function stopScheduler(orgId: string): void {
+  const sched = schedulers.get(orgId);
+  if (!sched) return;
+  for (const i of sched.intervals) clearInterval(i);
+  schedulers.delete(orgId);
+  invalidateRcClient(orgId);
+  logger.info({ orgId }, "scheduler_stopped");
+}
+
+export async function startAllSchedulers(): Promise<void> {
+  const integrations = await prisma.integration.findMany({
+    where: { provider: "RINGCENTRAL", status: "CONNECTED" },
+    select: { organizationId: true },
+  });
+  logger.info({ count: integrations.length }, "scheduler_bulk_start");
+  await Promise.all(
+    integrations.map(({ organizationId }) => startScheduler(organizationId)),
+  );
+}
+
+export function stopAllSchedulers(): void {
+  for (const orgId of Array.from(schedulers.keys())) {
+    stopScheduler(orgId);
+  }
 }

@@ -1,0 +1,295 @@
+import { useEffect } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Loader2,
+  Phone,
+  PhoneMissed,
+  X,
+} from "lucide-react";
+import { fetchCallDetail, recordingUrl, type CallDetail } from "@/lib/api";
+import { formatClockTime, formatDuration, formatPhone } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+export function CallDetailModal({
+  callId,
+  onClose,
+}: {
+  callId: string | null;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    if (!callId) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [callId, onClose]);
+
+  return (
+    <AnimatePresence>
+      {callId && <Inner callId={callId} onClose={onClose} />}
+    </AnimatePresence>
+  );
+}
+
+function Inner({ callId, onClose }: { callId: string; onClose: () => void }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["call", callId],
+    queryFn: () => fetchCallDetail(callId),
+    retry: false,
+  });
+  const call = data?.call;
+
+  return (
+    <>
+      <motion.div
+        className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={onClose}
+      />
+      <motion.div
+        className="fixed inset-0 z-50 flex items-center justify-center px-4"
+        initial={{ opacity: 0, y: 8, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 8, scale: 0.98 }}
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-white/10 bg-card/95 shadow-2xl backdrop-blur-xl"
+        >
+          <div className="flex items-center justify-between border-b border-white/5 px-5 py-4">
+            <div className="text-sm font-semibold text-foreground">Call detail</div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md p-1 text-muted-foreground hover:bg-white/5 hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="max-h-[80vh] overflow-y-auto p-5">
+            {isLoading ? (
+              <div className="flex items-center justify-center py-10 text-muted-foreground">
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Loading…
+              </div>
+            ) : error || !call ? (
+              <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200">
+                {error instanceof Error
+                  ? error.message
+                  : "This call detail isn't cached. It may be older than the current window."}
+              </div>
+            ) : (
+              <CallBody call={call} />
+            )}
+          </div>
+        </div>
+      </motion.div>
+    </>
+  );
+}
+
+function CallBody({ call }: { call: CallDetail }) {
+  const isMissed =
+    call.direction === "Inbound" &&
+    call.duration === 0 &&
+    /miss|voicemail|abandon|declined|no answer/i.test(call.result);
+
+  const counterparty =
+    call.direction === "Outbound"
+      ? call.to ?? {}
+      : call.from ?? {};
+
+  const recordings: Array<{ id: string; legIndex?: number }> = [];
+  if (call.recording?.id) recordings.push({ id: call.recording.id });
+  if (call.legs) {
+    call.legs.forEach((leg, idx) => {
+      if (leg.recording?.id) {
+        recordings.push({ id: leg.recording.id, legIndex: idx });
+      }
+    });
+  }
+  // De-dupe by id
+  const uniqueRecordings = Array.from(
+    new Map(recordings.map((r) => [r.id, r])).values(),
+  );
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-start gap-4">
+        <div
+          className={cn(
+            "flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl ring-1",
+            isMissed
+              ? "bg-rose-500/15 text-rose-300 ring-rose-400/30"
+              : call.direction === "Outbound"
+                ? "bg-emerald-500/15 text-emerald-300 ring-emerald-400/30"
+                : "bg-violet-500/15 text-violet-300 ring-violet-400/30",
+          )}
+        >
+          {isMissed ? (
+            <PhoneMissed className="h-5 w-5" />
+          ) : call.direction === "Outbound" ? (
+            <ArrowUpRight className="h-5 w-5" />
+          ) : (
+            <ArrowDownLeft className="h-5 w-5" />
+          )}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-base font-semibold text-foreground">
+            {counterparty.name || formatPhone(counterparty.phoneNumber ?? "") || "Unknown"}
+          </div>
+          {counterparty.phoneNumber && (
+            <div className="text-xs text-muted-foreground">
+              {formatPhone(counterparty.phoneNumber)}
+            </div>
+          )}
+          <div className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground">
+            <span>{call.direction}</span>
+            <span>·</span>
+            <span>{formatClockTime(call.startTime)}</span>
+            <span>·</span>
+            <span>
+              {call.duration > 0 ? formatDuration(call.duration) : call.result}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {uniqueRecordings.length > 0 ? (
+        <div className="space-y-2 rounded-xl border border-emerald-400/15 bg-emerald-500/[0.04] p-4">
+          <div className="text-xs font-semibold text-emerald-200">
+            Recording{uniqueRecordings.length > 1 ? "s" : ""}
+          </div>
+          {uniqueRecordings.map((r, i) => (
+            <div key={r.id}>
+              {uniqueRecordings.length > 1 && (
+                <div className="mb-1 text-[11px] text-muted-foreground">
+                  Leg {r.legIndex !== undefined ? r.legIndex + 1 : i + 1}
+                </div>
+              )}
+              <audio
+                controls
+                preload="metadata"
+                src={recordingUrl(r.id)}
+                className="w-full"
+              />
+            </div>
+          ))}
+          <div className="text-[11px] text-muted-foreground">
+            Streamed through your workspace — RingCentral never sees the
+            listener.
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-white/5 bg-white/[0.02] px-4 py-3 text-xs text-muted-foreground">
+          No recording available for this call. RingCentral only stores audio
+          when call recording is enabled on the rep's extension at the time of
+          the call.
+        </div>
+      )}
+
+      <div>
+        <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Call legs
+        </div>
+        <div className="space-y-2">
+          {(call.legs && call.legs.length > 0 ? call.legs : [
+            {
+              startTime: call.startTime,
+              duration: call.duration,
+              direction: call.direction,
+              result: call.result,
+              from: call.from,
+              to: call.to,
+            } as NonNullable<CallDetail["legs"]>[number],
+          ]).map((leg, i) => (
+            <LegRow key={i} leg={leg} index={i} />
+          ))}
+        </div>
+      </div>
+
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer hover:text-foreground">
+          Raw record
+        </summary>
+        <pre className="mt-2 max-h-72 overflow-auto rounded-md bg-black/40 p-3 font-mono text-[11px]">
+          {JSON.stringify(call, null, 2)}
+        </pre>
+      </details>
+    </div>
+  );
+}
+
+function LegRow({
+  leg,
+  index,
+}: {
+  leg: NonNullable<CallDetail["legs"]>[number];
+  index: number;
+}) {
+  return (
+    <div className="rounded-lg border border-white/5 bg-white/[0.02] p-3">
+      <div className="flex items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px]">
+            #{index + 1}
+          </span>
+          <span className="font-medium text-foreground">{leg.direction}</span>
+          <span className="text-muted-foreground">·</span>
+          <span className="text-muted-foreground">{leg.result}</span>
+        </div>
+        <span className="font-semibold tabular-nums text-foreground">
+          {leg.duration > 0 ? formatDuration(leg.duration) : "—"}
+        </span>
+      </div>
+      <div className="mt-1 grid grid-cols-2 gap-2 text-[11px]">
+        <PartyChip
+          label="From"
+          icon={<Phone className="h-3 w-3" />}
+          name={leg.from?.name}
+          phone={leg.from?.phoneNumber}
+          ext={leg.from?.extensionNumber}
+        />
+        <PartyChip
+          label="To"
+          icon={<Phone className="h-3 w-3" />}
+          name={leg.to?.name}
+          phone={leg.to?.phoneNumber}
+          ext={leg.to?.extensionNumber}
+        />
+      </div>
+    </div>
+  );
+}
+
+function PartyChip({
+  label,
+  icon,
+  name,
+  phone,
+  ext,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  name?: string;
+  phone?: string;
+  ext?: string;
+}) {
+  const display = name || (phone ? formatPhone(phone) : ext ? `Ext ${ext}` : "—");
+  return (
+    <div className="rounded-md bg-white/[0.03] px-2 py-1.5">
+      <div className="flex items-center gap-1 text-muted-foreground">
+        {icon}
+        <span className="uppercase tracking-wider">{label}</span>
+      </div>
+      <div className="mt-0.5 truncate font-medium text-foreground">{display}</div>
+    </div>
+  );
+}

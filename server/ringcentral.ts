@@ -1,5 +1,4 @@
-import { env } from "./env.js";
-import { setTokenValid } from "./cache.js";
+import { logger } from "./logger.js";
 import type {
   RcCallLogResponse,
   RcCallRecord,
@@ -7,130 +6,173 @@ import type {
   RcExtensionsResponse,
 } from "./types.js";
 
+export interface RingCentralCredentials {
+  clientId: string;
+  clientSecret: string;
+  jwt: string;
+  server: string;
+}
+
 interface CachedToken {
   accessToken: string;
   expiresAt: number;
 }
 
-let cachedToken: CachedToken | null = null;
-let inflightTokenExchange: Promise<string> | null = null;
-
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
 
-async function exchangeJwt(): Promise<string> {
-  const url = `${env.RC_SERVER}/restapi/oauth/token`;
-  const basic = Buffer.from(`${env.RC_CLIENT_ID}:${env.RC_CLIENT_SECRET}`).toString("base64");
-  const body = new URLSearchParams({
-    grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-    assertion: env.RC_JWT,
-  });
+/**
+ * Per-organization RingCentral client. Each org has its own JWT and its own
+ * access-token cache so we don't cross tenants. Tokens never leave memory.
+ *
+ * Construction is cheap; the actual JWT exchange happens lazily on first call.
+ */
+export class RcClient {
+  private cachedToken: CachedToken | null = null;
+  private inflightExchange: Promise<string> | null = null;
+  /** Optional callback so the caller can react to token validity changes. */
+  public onTokenValidChange?: (valid: boolean) => void;
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      Authorization: `Basic ${basic}`,
-      Accept: "application/json",
-    },
-    body,
-  });
+  constructor(private readonly creds: RingCentralCredentials) {}
 
-  if (!res.ok) {
-    const text = await res.text();
-    setTokenValid(false);
-    throw new Error(`JWT exchange failed: HTTP ${res.status} — ${text.slice(0, 300)}`);
+  private async exchangeJwt(): Promise<string> {
+    const url = `${this.creds.server}/restapi/oauth/token`;
+    const basic = Buffer.from(`${this.creds.clientId}:${this.creds.clientSecret}`).toString(
+      "base64",
+    );
+    const body = new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: this.creds.jwt,
+    });
+
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Authorization: `Basic ${basic}`,
+        Accept: "application/json",
+      },
+      body,
+    });
+
+    if (!res.ok) {
+      const text = await res.text();
+      this.onTokenValidChange?.(false);
+      throw new Error(`JWT exchange failed: HTTP ${res.status} — ${text.slice(0, 300)}`);
+    }
+
+    const data = (await res.json()) as { access_token: string; expires_in: number };
+    this.cachedToken = {
+      accessToken: data.access_token,
+      expiresAt: Date.now() + data.expires_in * 1000,
+    };
+    this.onTokenValidChange?.(true);
+    return data.access_token;
   }
 
-  const data = (await res.json()) as { access_token: string; expires_in: number };
-  cachedToken = {
-    accessToken: data.access_token,
-    expiresAt: Date.now() + data.expires_in * 1000,
-  };
-  setTokenValid(true);
-  return data.access_token;
-}
-
-export async function getAccessToken(): Promise<string> {
-  if (cachedToken && cachedToken.expiresAt > Date.now() + TOKEN_REFRESH_MARGIN_MS) {
-    return cachedToken.accessToken;
-  }
-  if (inflightTokenExchange) return inflightTokenExchange;
-  inflightTokenExchange = exchangeJwt().finally(() => {
-    inflightTokenExchange = null;
-  });
-  return inflightTokenExchange;
-}
-
-async function rcFetch(path: string, attempt = 1): Promise<Response> {
-  const token = await getAccessToken();
-  const url = path.startsWith("http") ? path : `${env.RC_SERVER}${path}`;
-  const res = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/json",
-    },
-  });
-
-  if (res.status === 429 && attempt <= 3) {
-    const retryAfter = parseInt(res.headers.get("Retry-After") ?? "30", 10);
-    const waitMs = (Number.isFinite(retryAfter) ? retryAfter : 30) * 1000;
-    console.warn(`[rc] 429 received, sleeping ${waitMs}ms before retry (attempt ${attempt})`);
-    await new Promise((r) => setTimeout(r, waitMs));
-    return rcFetch(path, attempt + 1);
+  async getAccessToken(): Promise<string> {
+    if (
+      this.cachedToken &&
+      this.cachedToken.expiresAt > Date.now() + TOKEN_REFRESH_MARGIN_MS
+    ) {
+      return this.cachedToken.accessToken;
+    }
+    if (this.inflightExchange) return this.inflightExchange;
+    this.inflightExchange = this.exchangeJwt().finally(() => {
+      this.inflightExchange = null;
+    });
+    return this.inflightExchange;
   }
 
-  if (res.status === 401 && attempt === 1) {
-    cachedToken = null;
-    return rcFetch(path, attempt + 1);
+  private async rcFetch(
+    path: string,
+    options: { accept?: string; allow404?: boolean } = {},
+    attempt = 1,
+  ): Promise<Response> {
+    const token = await this.getAccessToken();
+    const url = path.startsWith("http") ? path : `${this.creds.server}${path}`;
+    const res = await fetch(url, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: options.accept ?? "application/json",
+      },
+    });
+
+    if (res.status === 429 && attempt <= 3) {
+      const retryAfter = parseInt(res.headers.get("Retry-After") ?? "30", 10);
+      const waitMs = (Number.isFinite(retryAfter) ? retryAfter : 30) * 1000;
+      logger.warn({ waitMs, attempt }, "rc_rate_limited");
+      await new Promise((r) => setTimeout(r, waitMs));
+      return this.rcFetch(path, options, attempt + 1);
+    }
+
+    if (res.status === 401 && attempt === 1) {
+      this.cachedToken = null;
+      return this.rcFetch(path, options, attempt + 1);
+    }
+
+    if (res.status === 404 && options.allow404) {
+      return res; // caller wants to handle 404 explicitly
+    }
+
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(`RC ${res.status} for ${path}: ${text.slice(0, 300)}`);
+    }
+
+    return res;
   }
 
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`RC ${res.status} for ${path}: ${text.slice(0, 300)}`);
+  async fetchCallLog(opts: {
+    dateFrom: Date;
+    dateTo: Date;
+    maxPages?: number;
+  }): Promise<RcCallRecord[]> {
+    const params = new URLSearchParams({
+      view: "Detailed",
+      type: "Voice",
+      perPage: "250",
+      dateFrom: opts.dateFrom.toISOString(),
+      dateTo: opts.dateTo.toISOString(),
+    });
+    let path: string | null = `/restapi/v1.0/account/~/call-log?${params.toString()}`;
+
+    const records: RcCallRecord[] = [];
+    let pageCount = 0;
+    const maxPages = opts.maxPages ?? 20;
+
+    while (path && pageCount < maxPages) {
+      const res = await this.rcFetch(path);
+      const data = (await res.json()) as RcCallLogResponse;
+      records.push(...data.records);
+      pageCount += 1;
+      path = data.navigation?.nextPage?.uri ?? null;
+    }
+    return records;
   }
 
-  return res;
-}
-
-export async function fetchCallLog(opts: {
-  dateFrom: Date;
-  dateTo: Date;
-  maxPages?: number;
-}): Promise<RcCallRecord[]> {
-  const params = new URLSearchParams({
-    view: "Detailed",
-    type: "Voice",
-    perPage: "250",
-    dateFrom: opts.dateFrom.toISOString(),
-    dateTo: opts.dateTo.toISOString(),
-  });
-  let path: string | null = `/restapi/v1.0/account/~/call-log?${params.toString()}`;
-
-  const records: RcCallRecord[] = [];
-  let pageCount = 0;
-  const maxPages = opts.maxPages ?? 20;
-
-  while (path && pageCount < maxPages) {
-    const res = await rcFetch(path);
-    const data = (await res.json()) as RcCallLogResponse;
-    records.push(...data.records);
-    pageCount += 1;
-    path = data.navigation?.nextPage?.uri ?? null;
+  /**
+   * Authenticated raw fetch with custom Accept header — used by the recording
+   * proxy (binary audio) and the AI notes endpoint (which may return JSON or
+   * 404). Same retry/auth semantics as internal RC calls.
+   */
+  async authenticatedFetch(
+    path: string,
+    options: { accept?: string; allow404?: boolean } = {},
+  ): Promise<Response> {
+    return this.rcFetch(path, options);
   }
 
-  return records;
-}
+  async fetchUserExtensions(): Promise<RcExtension[]> {
+    const params = new URLSearchParams({ perPage: "1000", type: "User" });
+    let path: string | null = `/restapi/v1.0/account/~/extension?${params.toString()}`;
 
-export async function fetchUserExtensions(): Promise<RcExtension[]> {
-  const params = new URLSearchParams({ perPage: "1000", type: "User" });
-  let path: string | null = `/restapi/v1.0/account/~/extension?${params.toString()}`;
-
-  const records: RcExtension[] = [];
-  while (path) {
-    const res = await rcFetch(path);
-    const data = (await res.json()) as RcExtensionsResponse;
-    records.push(...data.records);
-    path = data.navigation?.nextPage?.uri ?? null;
+    const records: RcExtension[] = [];
+    while (path) {
+      const res = await this.rcFetch(path);
+      const data = (await res.json()) as RcExtensionsResponse;
+      records.push(...data.records);
+      path = data.navigation?.nextPage?.uri ?? null;
+    }
+    return records;
   }
-  return records;
 }

@@ -1,8 +1,7 @@
-import { promises as fs } from "node:fs";
+import type { Prisma } from "@prisma/client";
 import type { Group, GroupColor, GroupDoc } from "./types.js";
-import { resolveGroupsFile } from "./paths.js";
+import { prisma } from "./db.js";
 
-const GROUPS_PATH = resolveGroupsFile();
 const ALLOWED_COLORS: GroupColor[] = ["emerald", "violet", "amber", "sky", "rose", "teal"];
 
 function emptyDoc(): GroupDoc {
@@ -13,7 +12,7 @@ function isString(x: unknown): x is string {
   return typeof x === "string";
 }
 
-function sanitize(input: unknown): GroupDoc {
+export function sanitizeGroupDoc(input: unknown): GroupDoc {
   if (!input || typeof input !== "object") return emptyDoc();
   const obj = input as Record<string, unknown>;
   const groupsRaw = Array.isArray(obj.groups) ? obj.groups : [];
@@ -45,43 +44,22 @@ function sanitize(input: unknown): GroupDoc {
   };
 }
 
-let cache: GroupDoc | null = null;
-let writeChain: Promise<void> = Promise.resolve();
-
-export async function loadGroups(): Promise<GroupDoc> {
-  if (cache) return cache;
-  try {
-    const raw = await fs.readFile(GROUPS_PATH, "utf8");
-    cache = sanitize(JSON.parse(raw));
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      cache = emptyDoc();
-      await persist(cache);
-    } else {
-      console.warn("[groups] failed to read, using empty doc:", err);
-      cache = emptyDoc();
-    }
-  }
-  return cache;
+export async function loadGroups(organizationId: string): Promise<GroupDoc> {
+  const row = await prisma.organizationGroups.findUnique({
+    where: { organizationId },
+  });
+  if (!row) return emptyDoc();
+  return sanitizeGroupDoc(row.doc);
 }
 
-async function persist(doc: GroupDoc): Promise<void> {
-  const tmp = `${GROUPS_PATH}.tmp`;
-  const body = JSON.stringify(doc, null, 2) + "\n";
-  await fs.writeFile(tmp, body, "utf8");
-  await fs.rename(tmp, GROUPS_PATH);
-}
-
-export async function saveGroups(input: unknown): Promise<GroupDoc> {
-  const sanitized = sanitize(input);
+export async function saveGroups(organizationId: string, input: unknown): Promise<GroupDoc> {
+  const sanitized = sanitizeGroupDoc(input);
   sanitized.updatedAt = new Date().toISOString();
-  const queued = writeChain.then(async () => {
-    await persist(sanitized);
-    cache = sanitized;
+  const docJson = sanitized as unknown as Prisma.InputJsonValue;
+  await prisma.organizationGroups.upsert({
+    where: { organizationId },
+    update: { doc: docJson },
+    create: { organizationId, doc: docJson },
   });
-  writeChain = queued.catch((err) => {
-    console.error("[groups] persist failed:", err);
-  });
-  await queued;
   return sanitized;
 }

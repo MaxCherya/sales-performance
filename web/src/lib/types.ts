@@ -28,6 +28,7 @@ export interface CallItem {
   counterpartyNumber: string;
   missed: boolean;
   connected: boolean;
+  hasRecording: boolean;
 }
 
 export type TimeRange =

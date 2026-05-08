@@ -1,50 +1,291 @@
 import path from "node:path";
-import express from "express";
+import { randomUUID } from "node:crypto";
+import express, { type NextFunction, type Request, type Response } from "express";
+import { pinoHttp } from "pino-http";
+import { ZodError } from "zod";
+import { toNodeHandler } from "better-auth/node";
+import { auth } from "./auth.js";
+import { audit, auditFromReq } from "./audit.js";
 import { env } from "./env.js";
+import { logger } from "./logger.js";
+import { helmetMiddleware, readLimiter, writeLimiter, authLimiter } from "./security.js";
+import { statsQuerySchema, groupDocSchema } from "./validation.js";
 import { getHealth, getStats } from "./cache.js";
-import { ensureFresh, startPolling } from "./poller.js";
+import { ensureFresh, startAllSchedulers, startScheduler, stopScheduler } from "./poller.js";
+import { RcClient } from "./ringcentral.js";
+import { encryptJson } from "./crypto.js";
+import { prisma } from "./db.js";
+import { integrationConnectSchema } from "./validation.js";
+import { bootstrap } from "./bootstrap.js";
 import { loadGroups, saveGroups } from "./groups.js";
 import { resolveWebDir } from "./paths.js";
-import { ALL_RANGES, type TimeRange } from "./types.js";
-
-const RANGE_SET = new Set<string>(ALL_RANGES);
-function parseRange(input: unknown): TimeRange {
-  return typeof input === "string" && RANGE_SET.has(input) ? (input as TimeRange) : "today";
-}
+import { authTenantMiddleware, requireOrg } from "./tenant.js";
+import { tvRouter } from "./routes/tv.js";
+import { callsRouter } from "./routes/calls.js";
+import { teamRouter } from "./routes/team.js";
+import { orgRouter } from "./routes/org.js";
 
 const app = express();
 
+if (env.TRUST_PROXY) {
+  app.set("trust proxy", 1);
+}
 app.disable("x-powered-by");
-app.use(express.json({ limit: "256kb" }));
 
-app.get("/api/health", (_req, res) => {
-  res.json(getHealth());
+app.use((req, _res, next) => {
+  (req as Request & { id: string }).id =
+    (req.headers["x-request-id"] as string | undefined) ?? randomUUID();
+  next();
 });
 
-app.get("/api/groups", async (_req, res, next) => {
+app.use(
+  pinoHttp({
+    logger,
+    genReqId: (req) => (req as Request & { id?: string }).id ?? randomUUID(),
+    customLogLevel: (_req, res, err) => {
+      if (err || res.statusCode >= 500) return "error";
+      if (res.statusCode >= 400) return "warn";
+      return "info";
+    },
+    serializers: {
+      req: (req) => ({ id: req.id, method: req.method, url: req.url }),
+      res: (res) => ({ statusCode: res.statusCode }),
+    },
+  }),
+);
+
+app.use(helmetMiddleware);
+
+if (env.NODE_ENV === "production" && env.TRUST_PROXY) {
+  app.use((req, res, next) => {
+    if (req.secure || req.header("x-forwarded-proto") === "https") return next();
+    res.redirect(308, `https://${req.headers.host}${req.url}`);
+  });
+}
+
+// ─── auth routes (must be mounted BEFORE express.json — better-auth handles
+// its own body parsing) ────────────────────────────────────────────────────
+app.all("/api/auth/*", authLimiter, toNodeHandler(auth.handler));
+
+app.use(express.json({ limit: "64kb" }));
+app.use(authTenantMiddleware);
+
+// ─── public routes ───────────────────────────────────────────────────────────
+app.get("/api/health", readLimiter, (req, res) => {
+  res.json(getHealth(req.orgId ?? null));
+});
+
+// ─── tenant-scoped routes ────────────────────────────────────────────────────
+app.get("/api/me", readLimiter, (req, res) => {
+  if (!req.userId) {
+    res.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  res.json({
+    userId: req.userId,
+    email: req.userEmail,
+    orgId: req.orgId ?? null,
+    role: req.userRole ?? null,
+  });
+});
+
+app.get("/api/groups", readLimiter, requireOrg, async (req, res, next) => {
   try {
-    res.json(await loadGroups());
+    res.json(await loadGroups(req.orgId!));
   } catch (err) {
     next(err);
   }
 });
 
-app.put("/api/groups", async (req, res, next) => {
+app.put("/api/groups", writeLimiter, requireOrg, async (req, res, next) => {
   try {
-    const doc = await saveGroups(req.body);
+    const parsed = groupDocSchema.parse(req.body);
+    const doc = await saveGroups(req.orgId!, parsed);
+    await auditFromReq(req, {
+      action: "groups.updated",
+      targetType: "organization_groups",
+      targetId: req.orgId,
+      metadata: { groupCount: doc.groups.length },
+    });
     res.json(doc);
   } catch (err) {
     next(err);
   }
 });
 
-app.get("/api/stats", async (req, res, next) => {
+// ─── integrations ────────────────────────────────────────────────────────────
+app.get("/api/integrations", readLimiter, requireOrg, async (req, res, next) => {
   try {
-    const range = parseRange(req.query.range);
-    await ensureFresh(range);
-    const cached = getStats(range);
+    const rows = await prisma.integration.findMany({
+      where: { organizationId: req.orgId! },
+      select: {
+        id: true,
+        provider: true,
+        status: true,
+        lastSyncedAt: true,
+        lastError: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    res.json({ integrations: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+app.put(
+  "/api/integrations/ringcentral",
+  writeLimiter,
+  requireOrg,
+  async (req, res, next) => {
+    try {
+      const role = req.userRole;
+      if (role !== "owner" && role !== "admin") {
+        res.status(403).json({ error: "forbidden", required: ["owner", "admin"] });
+        return;
+      }
+
+      const creds = integrationConnectSchema.parse(req.body);
+
+      // Test the credentials BEFORE persisting — refusing bad creds is much
+      // better UX than silently storing them and erroring on first poll.
+      const probe = new RcClient({
+        clientId: creds.clientId,
+        clientSecret: creds.clientSecret,
+        jwt: creds.jwt,
+        server: creds.server,
+      });
+      try {
+        await probe.getAccessToken();
+      } catch (err) {
+        res.status(400).json({
+          error: "credentials_rejected",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+
+      const encrypted = new Uint8Array(encryptJson(creds));
+      const existing = await prisma.integration.findUnique({
+        where: {
+          organizationId_provider: {
+            organizationId: req.orgId!,
+            provider: "RINGCENTRAL",
+          },
+        },
+      });
+
+      const upserted = await prisma.integration.upsert({
+        where: {
+          organizationId_provider: {
+            organizationId: req.orgId!,
+            provider: "RINGCENTRAL",
+          },
+        },
+        create: {
+          organizationId: req.orgId!,
+          provider: "RINGCENTRAL",
+          status: "CONNECTED",
+          encryptedCredentials: encrypted,
+          metadata: { connectedAt: new Date().toISOString() },
+        },
+        update: {
+          status: "CONNECTED",
+          encryptedCredentials: encrypted,
+          lastError: null,
+        },
+      });
+
+      // (Re)start the scheduler with the new creds.
+      startScheduler(req.orgId!).catch((err) =>
+        logger.error({ err, orgId: req.orgId }, "scheduler_restart_failed"),
+      );
+
+      await auditFromReq(req, {
+        action: existing ? "integration.updated" : "integration.connected",
+        targetType: "integration",
+        targetId: upserted.id,
+        metadata: { provider: "RINGCENTRAL" },
+      });
+
+      res.json({
+        id: upserted.id,
+        provider: upserted.provider,
+        status: upserted.status,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+app.delete(
+  "/api/integrations/ringcentral",
+  writeLimiter,
+  requireOrg,
+  async (req, res, next) => {
+    try {
+      const role = req.userRole;
+      if (role !== "owner" && role !== "admin") {
+        res.status(403).json({ error: "forbidden", required: ["owner", "admin"] });
+        return;
+      }
+
+      const integration = await prisma.integration.findUnique({
+        where: {
+          organizationId_provider: {
+            organizationId: req.orgId!,
+            provider: "RINGCENTRAL",
+          },
+        },
+      });
+      if (!integration) {
+        res.status(404).json({ error: "not_found" });
+        return;
+      }
+
+      await prisma.integration.update({
+        where: { id: integration.id },
+        data: { status: "DISCONNECTED" },
+      });
+      stopScheduler(req.orgId!);
+
+      await auditFromReq(req, {
+        action: "integration.disconnected",
+        targetType: "integration",
+        targetId: integration.id,
+        metadata: { provider: "RINGCENTRAL" },
+      });
+
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// ─── TV (mix of public + tenant) ─────────────────────────────────────────────
+app.use("/api/tv", tvRouter);
+
+// ─── calls (auth + tenant) ───────────────────────────────────────────────────
+app.use("/api/calls", callsRouter);
+
+// ─── team management (auth + tenant) ─────────────────────────────────────────
+app.use("/api/team", teamRouter);
+
+// ─── org settings (auth + tenant) ────────────────────────────────────────────
+app.use("/api/org", orgRouter);
+
+app.get("/api/stats", readLimiter, requireOrg, async (req, res, next) => {
+  try {
+    const { range } = statsQuerySchema.parse(req.query);
+    const orgId = req.orgId!;
+    await ensureFresh(orgId, range as never);
+    const cached = getStats(orgId, range as never);
     if (!cached) {
-      res.status(503).json({ error: "warming up", range });
+      res.status(503).json({ error: "warming_up", range });
       return;
     }
     res.json({ ...cached.data, cacheAgeMs: Date.now() - cached.updatedAt });
@@ -53,21 +294,44 @@ app.get("/api/stats", async (req, res, next) => {
   }
 });
 
+// ─── static frontend ─────────────────────────────────────────────────────────
 const webDist = resolveWebDir();
 app.use(express.static(webDist, { index: false, maxAge: "1h" }));
 app.get("*", (_req, res) => {
   res.sendFile(path.join(webDist, "index.html"));
 });
 
+// ─── error handler ───────────────────────────────────────────────────────────
+app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+  if (err instanceof ZodError) {
+    res.status(400).json({
+      error: "validation_failed",
+      issues: err.issues.map((i) => ({ path: i.path, message: i.message })),
+    });
+    return;
+  }
+  const reqId = (req as Request & { id?: string }).id;
+  logger.error({ err, reqId }, "request_failed");
+  res.status(500).json({ error: "internal_error", requestId: reqId });
+});
+
 const server = app.listen(env.PORT, () => {
-  console.log(`[server] listening on http://localhost:${env.PORT}`);
-  startPolling().catch((err) => console.error("[server] poller bootstrap error:", err));
+  logger.info({ port: env.PORT, env: env.NODE_ENV }, "server_started");
+  bootstrap()
+    .then(({ defaultOrgId }) => {
+      logger.info({ defaultOrgId }, "bootstrap_complete");
+      return startAllSchedulers();
+    })
+    .catch((err) => logger.error({ err }, "bootstrap_failed"));
 });
 
 const shutdown = (signal: string) => {
-  console.log(`[server] received ${signal}, shutting down`);
+  logger.info({ signal }, "shutdown_initiated");
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(1), 5000).unref();
 };
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+// silence unused-import lint while audit is wired into more places in Phase 3
+void audit;

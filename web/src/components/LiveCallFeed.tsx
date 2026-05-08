@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ArrowDownLeft, ArrowUpRight, PhoneMissed, Radio } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Headphones, PhoneMissed, Radio } from "lucide-react";
 import { formatClockTime, formatDuration, formatPhone, formatRelativeTime } from "@/lib/format";
+import { CallDetailModal } from "./CallDetailModal";
 import { cn } from "@/lib/utils";
 import type { CallItem } from "@/lib/types";
 
@@ -34,6 +35,7 @@ export function LiveCallFeed({
   totalUnfiltered: number;
 }) {
   const [, force] = useState(0);
+  const [activeCallId, setActiveCallId] = useState<string | null>(null);
   useEffect(() => {
     const id = setInterval(() => force((n) => n + 1), 30_000);
     return () => clearInterval(id);
@@ -71,7 +73,8 @@ export function LiveCallFeed({
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: 16 }}
                     transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                    className="flex items-center gap-3 px-5 py-3 text-sm hover:bg-white/[0.02]"
+                    onClick={() => setActiveCallId(item.id)}
+                    className="flex cursor-pointer items-center gap-3 px-5 py-3 text-sm transition-colors hover:bg-white/[0.04]"
                   >
                     <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/5 ring-1 ring-white/10">
                       {rowIcon(item)}
@@ -88,6 +91,14 @@ export function LiveCallFeed({
                         {formatClockTime(item.startTime)} · {formatRelativeTime(item.startTime)}
                       </div>
                     </div>
+                    {item.hasRecording && (
+                      <span
+                        className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-violet-500/15 text-violet-300"
+                        title="Recording available — click to listen"
+                      >
+                        <Headphones className="h-3 w-3" />
+                      </span>
+                    )}
                     <span
                       className={cn(
                         "rounded-md px-2 py-0.5 text-xs font-medium tabular-nums",
@@ -112,6 +123,10 @@ export function LiveCallFeed({
           </ul>
         )}
       </CardContent>
+      <CallDetailModal
+        callId={activeCallId}
+        onClose={() => setActiveCallId(null)}
+      />
     </Card>
   );
 }

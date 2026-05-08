@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sales-performance-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sales
+      POSTGRES_PASSWORD: sales_dev_only
+      POSTGRES_DB: sales_performance
+    ports:
+      - "15433:5432"
+    volumes:
+      - sales-performance-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sales -d sales_performance"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  sales-performance-pgdata:
