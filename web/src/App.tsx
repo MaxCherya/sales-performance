@@ -3,6 +3,7 @@ import { AppLayout } from "./layouts/AppLayout";
 import { AuthScreen } from "./components/AuthScreen";
 import { DashboardPage } from "./pages/DashboardPage";
 import { IntegrationsPage } from "./pages/IntegrationsPage";
+import { RepMappingPage } from "./pages/RepMappingPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TeamPage } from "./pages/TeamPage";
 import { TvSettingsPage } from "./pages/TvSettingsPage";
@@ -59,6 +60,7 @@ function AuthGate() {
         <Route index element={<DashboardPage />} />
         <Route path="team" element={<TeamPage />} />
         <Route path="integrations" element={<IntegrationsPage />} />
+        <Route path="rep-mapping" element={<RepMappingPage />} />
         <Route path="tv" element={<TvSettingsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

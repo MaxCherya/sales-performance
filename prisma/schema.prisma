@@ -17,23 +17,23 @@ datasource db {
 // ─── better-auth core ────────────────────────────────────────────────────────
 
 model User {
-  id                String    @id
-  name              String
-  email             String    @unique
-  emailVerified     Boolean   @default(false) @map("email_verified")
-  image             String?
-  twoFactorEnabled  Boolean   @default(false) @map("two_factor_enabled")
-  createdAt         DateTime  @default(now()) @map("created_at")
-  updatedAt         DateTime  @updatedAt @map("updated_at")
+  id               String   @id
+  name             String
+  email            String   @unique
+  emailVerified    Boolean  @default(false) @map("email_verified")
+  image            String?
+  twoFactorEnabled Boolean  @default(false) @map("two_factor_enabled")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
 
-  sessions      Session[]
-  accounts      Account[]
-  members       Member[]
-  invitations   Invitation[]
-  auditLogs     AuditLog[]
-  tvTokens      TvToken[]
-  twoFactors    TwoFactor[]
-  passkeys      Passkey[]
+  sessions    Session[]
+  accounts    Account[]
+  members     Member[]
+  invitations Invitation[]
+  auditLogs   AuditLog[]
+  tvTokens    TvToken[]
+  twoFactors  TwoFactor[]
+  passkeys    Passkey[]
 
   @@map("user")
 }
@@ -70,16 +70,16 @@ model Passkey {
 }
 
 model Session {
-  id                    String   @id
-  userId                String   @map("user_id")
-  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  token                 String   @unique
-  expiresAt             DateTime @map("expires_at")
-  ipAddress             String?  @map("ip_address")
-  userAgent             String?  @map("user_agent") @db.Text
-  activeOrganizationId  String?  @map("active_organization_id")
-  createdAt             DateTime @default(now()) @map("created_at")
-  updatedAt             DateTime @updatedAt @map("updated_at")
+  id                   String   @id
+  userId               String   @map("user_id")
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token                String   @unique
+  expiresAt            DateTime @map("expires_at")
+  ipAddress            String?  @map("ip_address")
+  userAgent            String?  @map("user_agent") @db.Text
+  activeOrganizationId String?  @map("active_organization_id")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
 
   @@index([userId])
   @@map("session")
@@ -125,6 +125,10 @@ model Organization {
   name      String
   slug      String   @unique
   logo      String?
+  // 3-letter ISO 4217 currency code used for money formatting across the
+  // dashboard (KPIs, pipeline values). UI uses Intl.NumberFormat so the
+  // correct symbol + grouping renders automatically.
+  currency  String   @default("USD")
   metadata  Json     @default("{}")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -135,6 +139,18 @@ model Organization {
   invitations  Invitation[]
   auditLogs    AuditLog[]
   tvTokens     TvToken[]
+
+  microsoftUsers        MicrosoftUser[]
+  microsoftMeetings     MicrosoftMeeting[]
+  microsoftEmailDaily   MicrosoftEmailDaily[]
+  dynamicsActivities    DynamicsActivity[]
+  dynamicsOpportunities DynamicsOpportunity[]
+  dynamicsContacts      DynamicsContact[]
+  dynamicsAccounts      DynamicsAccount[]
+  dynamicsSystemUsers   DynamicsSystemUser[]
+  phoneIndexEntries     PhoneIndex[]
+  repMappings           RepMapping[]
+  statsSnapshots        StatsSnapshot[]
 
   @@map("organization")
 }
@@ -173,6 +189,7 @@ model Invitation {
 
 enum IntegrationProvider {
   RINGCENTRAL
+  MICROSOFT
 
   @@map("integration_provider")
 }
@@ -211,6 +228,26 @@ model OrganizationGroups {
   @@map("organization_groups")
 }
 
+// Last-known aggregated stats per (org, range). Written by the poller after
+// each successful aggregate so that:
+//   - server restart resurfaces the dashboard immediately (warm in-memory
+//     cache from this table during bootstrap), and
+//   - a stretch of failed polls (RC rate-limit, network blip, transient 5xx)
+//     shows stale data with a "last updated Xs ago" indicator rather than
+//     wiping the UI to a blank state.
+// One row per (org, range). The `data` blob is the full AggregatedStats —
+// fetch is a single PK lookup, no joins.
+model StatsSnapshot {
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  range          String
+  data           Json
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  @@id([organizationId, range])
+  @@map("stats_snapshot")
+}
+
 // Public, share-by-link TV display tokens. Each token grants read-only access
 // to one org's aggregated stats with no login. Revocable, optionally expiring.
 // `groupIds` (when non-empty) scopes the token to a subset of the org's groups
@@ -237,20 +274,237 @@ model TvToken {
 // ─── audit ───────────────────────────────────────────────────────────────────
 
 model AuditLog {
-  id             String       @id @default(cuid())
-  organizationId String?      @map("organization_id")
+  id             String        @id @default(cuid())
+  organizationId String?       @map("organization_id")
   organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
-  actorUserId    String?      @map("actor_user_id")
-  actor          User?        @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorUserId    String?       @map("actor_user_id")
+  actor          User?         @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
   action         String // e.g. "auth.login", "integration.connected", "member.invited"
-  targetType     String?      @map("target_type")
-  targetId       String?      @map("target_id")
-  ipAddress      String?      @map("ip_address")
-  userAgent      String?      @map("user_agent") @db.Text
-  metadata       Json         @default("{}")
-  createdAt      DateTime     @default(now()) @map("created_at")
+  targetType     String?       @map("target_type")
+  targetId       String?       @map("target_id")
+  ipAddress      String?       @map("ip_address")
+  userAgent      String?       @map("user_agent") @db.Text
+  metadata       Json          @default("{}")
+  createdAt      DateTime      @default(now()) @map("created_at")
 
   @@index([organizationId, createdAt])
   @@index([actorUserId, createdAt])
   @@map("audit_log")
+}
+
+// ─── microsoft 365 ───────────────────────────────────────────────────────────
+
+// Mirrors a subset of Entra users (tenant-wide). Refreshed by the user sync.
+// We only store identity fields — no mail/calendar contents live here.
+model MicrosoftUser {
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  msObjectId     String       @map("ms_object_id")
+  upn            String
+  displayName    String       @map("display_name")
+  mail           String?
+  isEnabled      Boolean      @default(true) @map("is_enabled")
+  jobTitle       String?      @map("job_title")
+  syncedAt       DateTime     @default(now()) @map("synced_at")
+
+  @@unique([organizationId, msObjectId])
+  @@index([organizationId, upn])
+  @@map("microsoft_user")
+}
+
+// Teams/online meetings derived from calendar events flagged as online.
+// Subjects are stored — they are work artifacts, like Dynamics activity subjects.
+// Body / attendee email content is NEVER stored.
+model MicrosoftMeeting {
+  id                String       @id @default(cuid())
+  organizationId    String       @map("organization_id")
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organizerObjectId String       @map("organizer_object_id")
+  organizerUpn      String       @map("organizer_upn")
+  graphEventId      String       @map("graph_event_id")
+  subject           String?
+  startTime         DateTime     @map("start_time")
+  endTime           DateTime     @map("end_time")
+  durationMinutes   Int          @map("duration_minutes")
+  attendeeCount     Int          @default(0) @map("attendee_count")
+  isOnlineMeeting   Boolean      @default(true) @map("is_online_meeting")
+  syncedAt          DateTime     @default(now()) @map("synced_at")
+
+  @@unique([organizationId, organizerObjectId, graphEventId])
+  @@index([organizationId, startTime])
+  @@index([organizationId, organizerUpn, startTime])
+  @@map("microsoft_meeting")
+}
+
+// Daily rollup of sent/received email counts per user. No subjects, no bodies,
+// no recipients — just counts. One row per (org, user, date).
+model MicrosoftEmailDaily {
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userObjectId   String?      @map("user_object_id")
+  userUpn        String       @map("user_upn")
+  date           DateTime     @db.Date
+  sentCount      Int          @default(0) @map("sent_count")
+  receivedCount  Int          @default(0) @map("received_count")
+  source         String       @default("reports") // "reports" | "per_user"
+  syncedAt       DateTime     @default(now()) @map("synced_at")
+
+  @@unique([organizationId, userUpn, date])
+  @@index([organizationId, date])
+  @@map("microsoft_email_daily")
+}
+
+// ─── dynamics 365 ────────────────────────────────────────────────────────────
+
+model DynamicsActivity {
+  id                    String       @id @default(cuid())
+  organizationId        String       @map("organization_id")
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  dynamicsActivityId    String       @map("dynamics_activity_id")
+  activityTypeCode      String       @map("activity_type_code") // phonecall | email | appointment | task
+  subject               String?
+  ownerSystemUserId     String?      @map("owner_system_user_id")
+  ownerEmail            String?      @map("owner_email")
+  scheduledStart        DateTime?    @map("scheduled_start")
+  scheduledEnd          DateTime?    @map("scheduled_end")
+  actualDurationMinutes Int?         @map("actual_duration_minutes")
+  statusCode            Int?         @map("status_code")
+  stateCode             Int?         @map("state_code")
+  regardingObjectId     String?      @map("regarding_object_id")
+  regardingObjectType   String?      @map("regarding_object_type")
+  modifiedOn            DateTime?    @map("modified_on")
+  syncedAt              DateTime     @default(now()) @map("synced_at")
+
+  @@unique([organizationId, dynamicsActivityId])
+  @@index([organizationId, ownerSystemUserId])
+  @@index([organizationId, scheduledStart])
+  @@index([organizationId, activityTypeCode])
+  @@map("dynamics_activity")
+}
+
+model DynamicsOpportunity {
+  id                    String       @id @default(cuid())
+  organizationId        String       @map("organization_id")
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  dynamicsOpportunityId String       @map("dynamics_opportunity_id")
+  name                  String?
+  stateCode             Int          @map("state_code") // 0=open, 1=won, 2=lost
+  statusCode            Int?         @map("status_code")
+  estimatedValue        Float?       @map("estimated_value")
+  actualValue           Float?       @map("actual_value")
+  ownerSystemUserId     String?      @map("owner_system_user_id")
+  ownerEmail            String?      @map("owner_email")
+  customerId            String?      @map("customer_id")
+  customerType          String?      @map("customer_type") // account | contact
+  customerName          String?      @map("customer_name")
+  createdOn             DateTime?    @map("created_on")
+  actualCloseDate       DateTime?    @map("actual_close_date")
+  estimatedCloseDate    DateTime?    @map("estimated_close_date")
+  modifiedOn            DateTime?    @map("modified_on")
+  syncedAt              DateTime     @default(now()) @map("synced_at")
+
+  @@unique([organizationId, dynamicsOpportunityId])
+  @@index([organizationId, ownerSystemUserId])
+  @@index([organizationId, stateCode])
+  @@map("dynamics_opportunity")
+}
+
+model DynamicsContact {
+  id                String       @id @default(cuid())
+  organizationId    String       @map("organization_id")
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  dynamicsContactId String       @map("dynamics_contact_id")
+  firstName         String?      @map("first_name")
+  lastName          String?      @map("last_name")
+  fullName          String?      @map("full_name")
+  email             String?
+  telephone1        String?      @map("telephone1")
+  telephone2        String?      @map("telephone2")
+  mobilePhone       String?      @map("mobile_phone")
+  parentAccountId   String?      @map("parent_account_id")
+  parentAccountName String?      @map("parent_account_name")
+  modifiedOn        DateTime?    @map("modified_on")
+  syncedAt          DateTime     @default(now()) @map("synced_at")
+
+  @@unique([organizationId, dynamicsContactId])
+  @@index([organizationId, fullName])
+  @@map("dynamics_contact")
+}
+
+model DynamicsAccount {
+  id                String       @id @default(cuid())
+  organizationId    String       @map("organization_id")
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  dynamicsAccountId String       @map("dynamics_account_id")
+  name              String?
+  telephone1        String?      @map("telephone1")
+  telephone2        String?      @map("telephone2")
+  mainPhone         String?      @map("main_phone")
+  primaryContactId  String?      @map("primary_contact_id")
+  modifiedOn        DateTime?    @map("modified_on")
+  syncedAt          DateTime     @default(now()) @map("synced_at")
+
+  @@unique([organizationId, dynamicsAccountId])
+  @@index([organizationId, name])
+  @@map("dynamics_account")
+}
+
+model DynamicsSystemUser {
+  id                           String       @id @default(cuid())
+  organizationId               String       @map("organization_id")
+  organization                 Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  dynamicsSystemUserId         String       @map("dynamics_system_user_id")
+  fullName                     String?      @map("full_name")
+  internalEmailAddress         String?      @map("internal_email_address")
+  domainName                   String?      @map("domain_name")
+  isDisabled                   Boolean      @default(false) @map("is_disabled")
+  azureActiveDirectoryObjectId String?      @map("azure_ad_object_id")
+  syncedAt                     DateTime     @default(now()) @map("synced_at")
+
+  @@unique([organizationId, dynamicsSystemUserId])
+  @@index([organizationId, internalEmailAddress])
+  @@map("dynamics_system_user")
+}
+
+// Normalized phone -> Dynamics record lookup, rebuilt on each contact/account sync.
+// One phone may map to multiple records; we still store one row per (phone, record).
+model PhoneIndex {
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  e164           String
+  recordType     String       @map("record_type") // contact | account
+  recordId       String       @map("record_id")
+  recordName     String?      @map("record_name")
+  parentId       String?      @map("parent_id")
+  parentName     String?      @map("parent_name")
+  rebuiltAt      DateTime     @default(now()) @map("rebuilt_at")
+
+  @@index([organizationId, e164])
+  @@map("phone_index")
+}
+
+// Cross-system identity glue. One row per "rep". rcExtId/msObjectId/dynamicsSystemUserId
+// can each be null until matched. autoMatched=false marks a manual override that
+// future auto-rematch passes must preserve.
+model RepMapping {
+  id                   String       @id @default(cuid())
+  organizationId       String       @map("organization_id")
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  displayName          String       @map("display_name")
+  email                String?
+  rcExtId              String?      @map("rc_ext_id")
+  msObjectId           String?      @map("ms_object_id")
+  dynamicsSystemUserId String?      @map("dynamics_system_user_id")
+  autoMatched          Boolean      @default(true) @map("auto_matched")
+  updatedAt            DateTime     @updatedAt @map("updated_at")
+  updatedByUserId      String?      @map("updated_by_user_id")
+
+  @@index([organizationId, email])
+  @@index([organizationId, rcExtId])
+  @@index([organizationId, msObjectId])
+  @@index([organizationId, dynamicsSystemUserId])
+  @@map("rep_mapping")
 }

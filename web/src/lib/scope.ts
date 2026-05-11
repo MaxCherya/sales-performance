@@ -16,12 +16,45 @@ export function scopeStats(
   let missed = 0;
   let totalTalkSec = 0;
   let connected = 0;
+  let mtgCount = 0;
+  let mtgMin = 0;
+  let mailSent = 0;
+  let mailRecv = 0;
+  let acts = 0;
+  let oppOpen = 0;
+  let oppWon = 0;
+  let oppLost = 0;
+  let openValue = 0;
+  let wonValue = 0;
+  let anyMs = false;
+  let anyDyn = false;
   for (const r of reps) {
     outbound += r.outboundTotal;
     inbound += r.inboundTotal;
     missed += r.missed;
     totalTalkSec += r.totalTalkSec;
     connected += r.outboundConnected + r.inboundAnswered;
+    if (r.meetings) {
+      anyMs = true;
+      mtgCount += r.meetings.count;
+      mtgMin += r.meetings.totalMinutes;
+    }
+    if (r.email) {
+      anyMs = true;
+      mailSent += r.email.sent;
+      mailRecv += r.email.received;
+    }
+    if (r.dynamics) {
+      anyDyn = true;
+      const a = r.dynamics.activities;
+      acts += a.phonecall + a.email + a.appointment + a.task;
+      const o = r.dynamics.opportunities;
+      oppOpen += o.open;
+      oppWon += o.won;
+      oppLost += o.lost;
+      openValue += o.openValue;
+      wonValue += o.wonValue;
+    }
   }
   const attempts = outbound + inbound;
   const connectRate = attempts === 0 ? 0 : connected / attempts;
@@ -59,6 +92,18 @@ export function scopeStats(
       avgDurationSec,
       connectRate,
       activeReps: reps.length,
+      ...(anyMs && { meetings: { count: mtgCount, totalMinutes: mtgMin } }),
+      ...(anyMs && { email: { sent: mailSent, received: mailRecv } }),
+      ...(anyDyn && {
+        dynamics: {
+          activities: acts,
+          opportunitiesOpen: oppOpen,
+          opportunitiesWon: oppWon,
+          opportunitiesLost: oppLost,
+          openValue,
+          wonValue,
+        },
+      }),
     },
     reps,
     hourly,

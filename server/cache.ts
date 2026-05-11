@@ -1,3 +1,6 @@
+import type { Prisma } from "@prisma/client";
+import { prisma } from "./db.js";
+import { logger } from "./logger.js";
 import type { AggregatedStats, HealthInfo, RcCallRecord, TimeRange } from "./types.js";
 import { ALL_RANGES } from "./types.js";
 
@@ -57,6 +60,59 @@ export function setStats(
       const drop = sorted.slice(0, cache.rawCalls.size - MAX_RAW_CALLS_PER_ORG);
       for (const r of drop) cache.rawCalls.delete(r.id);
     }
+  }
+  // Persist asynchronously — never block the poll on a DB hiccup. If the
+  // write fails the in-memory copy is still authoritative; the snapshot just
+  // misses one update.
+  void persistSnapshot(orgId, range, data);
+}
+
+async function persistSnapshot(
+  orgId: string,
+  range: TimeRange,
+  data: AggregatedStats,
+): Promise<void> {
+  try {
+    await prisma.statsSnapshot.upsert({
+      where: { organizationId_range: { organizationId: orgId, range } },
+      create: {
+        organizationId: orgId,
+        range,
+        data: data as unknown as Prisma.InputJsonValue,
+      },
+      update: { data: data as unknown as Prisma.InputJsonValue },
+    });
+  } catch (err) {
+    logger.warn({ err, orgId, range }, "stats_snapshot_persist_failed");
+  }
+}
+
+/**
+ * Load every persisted snapshot into the in-memory cache. Called at boot so
+ * the dashboard has data to show before the first successful poll completes
+ * — critical when RC's auth API is rate-limiting us and the first JWT
+ * exchange takes a minute to succeed.
+ */
+export async function warmCacheFromDb(): Promise<{ orgs: number; snapshots: number }> {
+  try {
+    const rows = await prisma.statsSnapshot.findMany({
+      select: { organizationId: true, range: true, data: true, updatedAt: true },
+    });
+    const orgs = new Set<string>();
+    for (const r of rows) {
+      if (!ALL_RANGES.includes(r.range as TimeRange)) continue;
+      const cache = getOrInit(r.organizationId);
+      cache.ranges[r.range as TimeRange] = {
+        data: r.data as unknown as AggregatedStats,
+        updatedAt: r.updatedAt.getTime(),
+      };
+      orgs.add(r.organizationId);
+    }
+    logger.info({ orgs: orgs.size, snapshots: rows.length }, "stats_cache_warmed");
+    return { orgs: orgs.size, snapshots: rows.length };
+  } catch (err) {
+    logger.warn({ err }, "stats_cache_warm_failed");
+    return { orgs: 0, snapshots: 0 };
   }
 }
 

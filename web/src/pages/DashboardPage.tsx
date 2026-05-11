@@ -6,6 +6,7 @@ import { CallsByHourChart } from "@/components/CallsByHourChart";
 import { DirectionSplitChart } from "@/components/DirectionSplitChart";
 import { LiveCallFeed } from "@/components/LiveCallFeed";
 import { PerformanceDetails } from "@/components/PerformanceDetails";
+import { PipelinePanel } from "@/components/PipelinePanel";
 import { GroupsBar } from "@/components/GroupsBar";
 import { FocusView } from "@/components/FocusView";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -32,6 +33,23 @@ function ErrorBanner({ message }: { message: string }) {
   );
 }
 
+function StaleChip({ ageMs }: { ageMs: number }) {
+  const secs = Math.round(ageMs / 1000);
+  const label =
+    secs < 60
+      ? `${secs}s ago`
+      : secs < 3600
+        ? `${Math.round(secs / 60)}m ago`
+        : `${Math.round(secs / 3600)}h ago`;
+  return (
+    <div className="inline-flex items-center gap-2 self-start rounded-full border border-amber-400/20 bg-amber-500/[0.06] px-3 py-1 text-xs text-amber-200">
+      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-300" />
+      <span className="font-medium">Live data unavailable</span>
+      <span className="text-amber-200/70">· showing last update {label}</span>
+    </div>
+  );
+}
+
 export function DashboardPage() {
   const range = useUiStore((s) => s.range);
   const selectedRepIds = useUiStore((s) => s.selectedRepIds);
@@ -42,13 +60,22 @@ export function DashboardPage() {
     [data, selectedRepIds],
   );
   const filtered = selectedRepIds.size > 0;
+  // Show the hard "API unreachable" banner only when we have NOTHING to
+  // render — otherwise keep the last successful data on screen and surface
+  // a soft chip.
+  const hasData = !!data && !!scoped;
+  const showHardError = !!error && !hasData;
+  const showStaleChip = (data?.stale === true) || (!!error && hasData);
 
   return (
     <div className="flex flex-col gap-6">
       <DashboardHeader generatedAt={data?.generatedAt} />
 
-      {error ? (
+      {showHardError ? (
         <ErrorBanner message={error instanceof Error ? error.message : String(error)} />
+      ) : null}
+      {showStaleChip && data?.cacheAgeMs !== undefined ? (
+        <StaleChip ageMs={data.cacheAgeMs} />
       ) : null}
 
       {isLoading || !data || !scoped ? (
@@ -65,6 +92,7 @@ export function DashboardPage() {
             allReps={data.reps}
             totalUnfilteredCalls={data.calls.length}
           />
+          <Leaderboard reps={data.reps} />
           <DashboardFooter
             windowStart={data.windowStart}
             windowEnd={data.windowEnd}
@@ -107,6 +135,8 @@ export function DashboardPage() {
             filtered={false}
             totalUnfiltered={data.calls.length}
           />
+
+          {scoped.pipeline && <PipelinePanel pipeline={scoped.pipeline} />}
 
           <DashboardFooter
             windowStart={data.windowStart}

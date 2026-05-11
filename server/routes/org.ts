@@ -18,6 +18,12 @@ const updateOrgSchema = z.object({
     })
     .optional(),
   logo: z.string().url().max(2000).nullable().optional(),
+  currency: z
+    .string()
+    .regex(/^[A-Z]{3}$/, {
+      message: "Currency must be a 3-letter ISO code (e.g. USD, GBP, EUR)",
+    })
+    .optional(),
 });
 
 orgRouter.get("/", readLimiter, requireOrg, async (req, res, next) => {
@@ -29,6 +35,7 @@ orgRouter.get("/", readLimiter, requireOrg, async (req, res, next) => {
         name: true,
         slug: true,
         logo: true,
+        currency: true,
         createdAt: true,
         _count: { select: { members: true, invitations: true } },
       },
@@ -60,13 +67,13 @@ orgRouter.patch("/", writeLimiter, requireOrg, async (req, res, next) => {
 
     const before = await prisma.organization.findUnique({
       where: { id: req.orgId! },
-      select: { name: true, slug: true, logo: true },
+      select: { name: true, slug: true, logo: true, currency: true },
     });
 
     const updated = await prisma.organization.update({
       where: { id: req.orgId! },
       data: patch,
-      select: { id: true, name: true, slug: true, logo: true },
+      select: { id: true, name: true, slug: true, logo: true, currency: true },
     });
 
     await auditFromReq(req, {

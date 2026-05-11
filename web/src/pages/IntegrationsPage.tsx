@@ -5,15 +5,21 @@ import {
   CheckCircle2,
   Loader2,
   PlugZap,
+  RefreshCw,
   Trash2,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
+  connectMicrosoft,
   connectRingCentral,
+  disconnectMicrosoft,
   disconnectRingCentral,
+  fetchMicrosoftStatus,
   listIntegrations,
+  triggerMicrosoftSync,
   type IntegrationRow,
+  type MicrosoftStatus,
 } from "@/lib/api";
 import { useMe } from "@/hooks/use-me";
 import { cn } from "@/lib/utils";
@@ -36,6 +42,7 @@ export function IntegrationsPage() {
       )}
 
       <RingCentralCard readOnly={!isAdmin} />
+      <MicrosoftCard readOnly={!isAdmin} />
     </div>
   );
 }
@@ -348,5 +355,295 @@ function Field({
         />
       )}
     </label>
+  );
+}
+
+// ─── Microsoft 365 + Dynamics ────────────────────────────────────────────────
+
+function MicrosoftCard({ readOnly }: { readOnly: boolean }) {
+  const qc = useQueryClient();
+  const { data: status, isLoading } = useQuery({
+    queryKey: ["ms-status"],
+    queryFn: fetchMicrosoftStatus,
+    refetchInterval: 30_000,
+  });
+  const ms = status?.integration ?? null;
+
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (!ms || ms.status === "DISCONNECTED") setEditing(true);
+    else setEditing(false);
+  }, [ms]);
+
+  const disconnectMut = useMutation({
+    mutationFn: disconnectMicrosoft,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["integrations"] });
+      qc.invalidateQueries({ queryKey: ["ms-status"] });
+      qc.invalidateQueries({ queryKey: ["stats"] });
+    },
+  });
+
+  const syncMut = useMutation({
+    mutationFn: triggerMicrosoftSync,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["ms-status"] });
+    },
+  });
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center gap-3">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 ring-1 ring-sky-400/30">
+          <PlugZap className="h-5 w-5 text-sky-300" />
+        </div>
+        <div className="flex-1">
+          <CardTitle>Microsoft 365 + Dynamics</CardTitle>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            App-only · meetings, email counts, CRM activities &amp; pipeline
+          </p>
+        </div>
+        {ms && <StatusBadge status={ms.status} />}
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <div className="text-xs text-muted-foreground">Loading…</div>
+        ) : ms && !editing ? (
+          <MicrosoftConnectedView
+            status={status!}
+            onEdit={() => setEditing(true)}
+            onDisconnect={() => disconnectMut.mutate()}
+            onSync={() => syncMut.mutate()}
+            disconnecting={disconnectMut.isPending}
+            syncing={syncMut.isPending}
+            readOnly={readOnly}
+          />
+        ) : (
+          <MicrosoftConnectForm onConnected={() => setEditing(false)} readOnly={readOnly} />
+        )}
+
+        {disconnectMut.error && (
+          <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            {disconnectMut.error instanceof Error
+              ? disconnectMut.error.message
+              : "Disconnect failed"}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function MicrosoftConnectedView({
+  status,
+  onEdit,
+  onDisconnect,
+  onSync,
+  disconnecting,
+  syncing,
+  readOnly,
+}: {
+  status: MicrosoftStatus;
+  onEdit: () => void;
+  onDisconnect: () => void;
+  onSync: () => void;
+  disconnecting: boolean;
+  syncing: boolean;
+  readOnly: boolean;
+}) {
+  const i = status.integration!;
+  const lastSync = i.metadata.lastSync ?? {};
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-4 text-xs sm:grid-cols-3">
+        <div>
+          <div className="text-muted-foreground">Dynamics URL</div>
+          <div
+            className="mt-0.5 truncate font-medium text-foreground"
+            title={String(i.metadata.dynamicsUrl ?? "")}
+          >
+            {(i.metadata.dynamicsUrl as string | undefined)?.replace(/^https?:\/\//, "") ?? "—"}
+          </div>
+        </div>
+        <div>
+          <div className="text-muted-foreground">Last sync</div>
+          <div className="mt-0.5 font-medium text-foreground">
+            {i.lastSyncedAt ? new Date(i.lastSyncedAt).toLocaleString() : "—"}
+          </div>
+        </div>
+        <div>
+          <div className="text-muted-foreground">Connected on</div>
+          <div className="mt-0.5 font-medium text-foreground">
+            {new Date(i.createdAt).toLocaleDateString()}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-4 text-xs sm:grid-cols-3 lg:grid-cols-5">
+        <Stat label="Users" value={status.counts.microsoftUsers} />
+        <Stat label="Meetings" value={status.counts.meetings} />
+        <Stat label="Email days" value={status.counts.emailDays} />
+        <Stat label="Activities" value={status.counts.dynamicsActivities} />
+        <Stat label="Opportunities" value={status.counts.dynamicsOpportunities} />
+        <Stat label="Contacts" value={status.counts.dynamicsContacts} />
+        <Stat label="Accounts" value={status.counts.dynamicsAccounts} />
+        <Stat label="CRM users" value={status.counts.dynamicsSystemUsers} />
+        <Stat label="Phone idx." value={status.counts.phoneIndexEntries} />
+      </div>
+
+      {Object.keys(lastSync).length > 0 && (
+        <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3 text-[11px] text-muted-foreground">
+          <div className="font-medium text-foreground/80">Sync timestamps</div>
+          <div className="mt-1 grid grid-cols-3 gap-x-3 gap-y-0.5">
+            {Object.entries(lastSync).map(([key, value]) => (
+              <div key={key}>
+                <span className="text-muted-foreground/70">{key}:</span>{" "}
+                <span className="text-foreground/90">
+                  {new Date(value).toLocaleTimeString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {i.lastError && (
+        <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+          Last error: {i.lastError}
+        </div>
+      )}
+
+      {!readOnly && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={onSync} disabled={syncing}>
+            {syncing ? (
+              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+            ) : (
+              <RefreshCw className="mr-1 h-3 w-3" />
+            )}
+            Sync now
+          </Button>
+          <Button variant="outline" size="sm" onClick={onEdit}>
+            Update credentials
+          </Button>
+          <Button
+            variant="destructive"
+            size="sm"
+            onClick={onDisconnect}
+            disabled={disconnecting}
+          >
+            {disconnecting && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+            <Trash2 className="mr-1 h-3 w-3" />
+            Disconnect
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div>
+      <div className="text-muted-foreground">{label}</div>
+      <div className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+        {value.toLocaleString()}
+      </div>
+    </div>
+  );
+}
+
+function MicrosoftConnectForm({
+  onConnected,
+  readOnly,
+}: {
+  onConnected: () => void;
+  readOnly: boolean;
+}) {
+  const qc = useQueryClient();
+  const [tenantId, setTenantId] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [dynamicsUrl, setDynamicsUrl] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const mut = useMutation({
+    mutationFn: connectMicrosoft,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["integrations"] });
+      qc.invalidateQueries({ queryKey: ["ms-status"] });
+      qc.invalidateQueries({ queryKey: ["stats"] });
+      onConnected();
+    },
+    onError: (err) => {
+      setError(err instanceof Error ? err.message : "Connection failed");
+    },
+  });
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    mut.mutate({ tenantId, clientId, clientSecret, dynamicsUrl });
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="space-y-3">
+      <Field
+        label="Tenant ID"
+        value={tenantId}
+        onChange={setTenantId}
+        required
+        disabled={readOnly}
+        placeholder="d77ff25a-f5a0-41f8-95fd-63f7d5f46b60"
+      />
+      <Field
+        label="Client ID"
+        value={clientId}
+        onChange={setClientId}
+        required
+        disabled={readOnly}
+        placeholder="9717ede3-3821-4d13-8df0-54dbb97fb8ab"
+      />
+      <Field
+        label="Client Secret"
+        value={clientSecret}
+        onChange={setClientSecret}
+        required
+        disabled={readOnly}
+        placeholder="••••••••••••"
+        type="password"
+      />
+      <Field
+        label="Dynamics environment URL"
+        value={dynamicsUrl}
+        onChange={setDynamicsUrl}
+        required
+        disabled={readOnly}
+        placeholder="https://yourorg.crm.dynamics.com"
+      />
+
+      {error && (
+        <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+          {error}
+        </div>
+      )}
+
+      {!readOnly && (
+        <div className="flex justify-end pt-1">
+          <Button type="submit" disabled={mut.isPending}>
+            {mut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Test &amp; connect
+          </Button>
+        </div>
+      )}
+
+      <div className="text-[11px] text-muted-foreground">
+        Both Graph and Dynamics tokens are exchanged before saving. Required
+        admin-consented Graph permissions: <span className="font-mono">User.Read.All</span>,{" "}
+        <span className="font-mono">Calendars.Read</span>,{" "}
+        <span className="font-mono">Mail.Read</span>. Dynamics requires the app to
+        be added as an Application User with a security role.
+      </div>
+    </form>
   );
 }

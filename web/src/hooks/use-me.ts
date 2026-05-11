@@ -5,6 +5,7 @@ export interface MeResponse {
   email: string;
   orgId: string | null;
   role: string | null;
+  currency: string;
 }
 
 async function fetchMe(): Promise<MeResponse | null> {

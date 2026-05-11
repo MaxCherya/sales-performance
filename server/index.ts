@@ -10,7 +10,7 @@ import { env } from "./env.js";
 import { logger } from "./logger.js";
 import { helmetMiddleware, readLimiter, writeLimiter, authLimiter } from "./security.js";
 import { statsQuerySchema, groupDocSchema } from "./validation.js";
-import { getHealth, getStats } from "./cache.js";
+import { getHealth, getStats, warmCacheFromDb } from "./cache.js";
 import { ensureFresh, startAllSchedulers, startScheduler, stopScheduler } from "./poller.js";
 import { RcClient } from "./ringcentral.js";
 import { encryptJson } from "./crypto.js";
@@ -24,6 +24,10 @@ import { tvRouter } from "./routes/tv.js";
 import { callsRouter } from "./routes/calls.js";
 import { teamRouter } from "./routes/team.js";
 import { orgRouter } from "./routes/org.js";
+import { microsoftRouter } from "./routes/microsoft.js";
+import { repMappingRouter } from "./routes/repMapping.js";
+import { startAllMicrosoftSchedulers } from "./integrations/microsoft/poller.js";
+import { enrichWithMicrosoft } from "./integrations/microsoft/enrich.js";
 
 const app = express();
 
@@ -76,17 +80,30 @@ app.get("/api/health", readLimiter, (req, res) => {
 });
 
 // ─── tenant-scoped routes ────────────────────────────────────────────────────
-app.get("/api/me", readLimiter, (req, res) => {
+app.get("/api/me", readLimiter, async (req, res, next) => {
   if (!req.userId) {
     res.status(401).json({ error: "unauthorized" });
     return;
   }
-  res.json({
-    userId: req.userId,
-    email: req.userEmail,
-    orgId: req.orgId ?? null,
-    role: req.userRole ?? null,
-  });
+  try {
+    let currency = "USD";
+    if (req.orgId) {
+      const org = await prisma.organization.findUnique({
+        where: { id: req.orgId },
+        select: { currency: true },
+      });
+      if (org?.currency) currency = org.currency;
+    }
+    res.json({
+      userId: req.userId,
+      email: req.userEmail,
+      orgId: req.orgId ?? null,
+      role: req.userRole ?? null,
+      currency,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 app.get("/api/groups", readLimiter, requireOrg, async (req, res, next) => {
@@ -278,6 +295,10 @@ app.use("/api/team", teamRouter);
 // ─── org settings (auth + tenant) ────────────────────────────────────────────
 app.use("/api/org", orgRouter);
 
+// ─── microsoft 365 + dynamics integration ────────────────────────────────────
+app.use("/api/integrations/microsoft", microsoftRouter);
+app.use("/api/rep-mapping", repMappingRouter);
+
 app.get("/api/stats", readLimiter, requireOrg, async (req, res, next) => {
   try {
     const { range } = statsQuerySchema.parse(req.query);
@@ -285,10 +306,22 @@ app.get("/api/stats", readLimiter, requireOrg, async (req, res, next) => {
     await ensureFresh(orgId, range as never);
     const cached = getStats(orgId, range as never);
     if (!cached) {
+      // First-time visit, no persisted snapshot yet, AND the live fetch
+      // didn't land. Return 503 so the client shows its initial skeleton.
       res.status(503).json({ error: "warming_up", range });
       return;
     }
-    res.json({ ...cached.data, cacheAgeMs: Date.now() - cached.updatedAt });
+    const enriched = await enrichWithMicrosoft(orgId, cached.data);
+    const ageMs = Date.now() - cached.updatedAt;
+    // Mark anything older than ~3× the expected poll cadence as stale so the
+    // UI can show a soft indicator (instead of wiping the dashboard).
+    const isLive = range === "today" || range === "week";
+    const staleAfterMs = isLive ? 3 * 60_000 : 20 * 60_000;
+    res.json({
+      ...enriched,
+      cacheAgeMs: ageMs,
+      stale: ageMs > staleAfterMs,
+    });
   } catch (err) {
     next(err);
   }
@@ -318,9 +351,14 @@ app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT, env: env.NODE_ENV }, "server_started");
   bootstrap()
-    .then(({ defaultOrgId }) => {
+    .then(async ({ defaultOrgId }) => {
       logger.info({ defaultOrgId }, "bootstrap_complete");
-      return startAllSchedulers();
+      // Warm the in-memory stats cache from disk BEFORE schedulers start so
+      // the dashboard renders last-known data immediately, even if RC is
+      // rate-limiting our first JWT exchange.
+      await warmCacheFromDb();
+      await startAllSchedulers();
+      await startAllMicrosoftSchedulers();
     })
     .catch((err) => logger.error({ err }, "bootstrap_failed"));
 });

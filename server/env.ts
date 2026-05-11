@@ -37,6 +37,13 @@ const envSchema = z.object({
   RC_JWT: z.string().optional(),
   RC_SERVER: z.string().url().default("https://platform.ringcentral.com"),
 
+  // Microsoft 365 + Dynamics. Like RC_*, these are only consulted by bootstrap
+  // to seed the default org's integration row when the DB is empty.
+  MS_TENANT_ID: z.string().uuid().optional(),
+  MS_CLIENT_ID: z.string().uuid().optional(),
+  MS_CLIENT_SECRET: z.string().optional(),
+  DYNAMICS_URL: z.string().url().optional(),
+
   DATABASE_URL: z.string().url("DATABASE_URL must be a valid postgresql:// URL"),
 
   // better-auth — required when auth routes are mounted (Phase 2). Optional now.

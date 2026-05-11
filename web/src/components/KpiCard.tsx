@@ -8,7 +8,7 @@ interface Props {
   value: number;
   icon: LucideIcon;
   formatter?: (n: number) => string;
-  accent?: "primary" | "violet" | "amber" | "rose";
+  accent?: "primary" | "violet" | "amber" | "rose" | "sky" | "teal";
   subtitle?: string;
 }
 
@@ -17,6 +17,8 @@ const accents: Record<NonNullable<Props["accent"]>, string> = {
   violet: "from-violet-500/20 via-violet-500/5 to-transparent text-violet-300",
   amber: "from-amber-500/20 via-amber-500/5 to-transparent text-amber-300",
   rose: "from-rose-500/20 via-rose-500/5 to-transparent text-rose-300",
+  sky: "from-sky-500/20 via-sky-500/5 to-transparent text-sky-300",
+  teal: "from-teal-500/20 via-teal-500/5 to-transparent text-teal-300",
 };
 
 export function KpiCard({ label, value, icon: Icon, formatter, accent = "primary", subtitle }: Props) {

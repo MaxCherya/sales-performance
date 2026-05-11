@@ -3,6 +3,10 @@
 .env.local
 .env.*.local
 rc-credentials.json
+temporary.txt
+temporary*.txt
+*-credentials.json
+*-credentials.txt
 
 # Dependencies
 node_modules/
@@ -32,3 +36,4 @@ Thumbs.db
 # Misc
 .cache/
 coverage/
+.claude/

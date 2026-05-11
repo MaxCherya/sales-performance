@@ -8,6 +8,7 @@ import {
   Tv,
   Users,
   Settings as SettingsIcon,
+  Link2,
   LogOut,
   Phone,
   Menu,
@@ -28,6 +29,7 @@ const NAV: NavItem[] = [
   { to: "/", label: "Dashboard", icon: <LayoutDashboard className="h-4 w-4" /> },
   { to: "/team", label: "Team", icon: <Users className="h-4 w-4" /> },
   { to: "/integrations", label: "Integrations", icon: <Plug className="h-4 w-4" />, ownerAdminOnly: true },
+  { to: "/rep-mapping", label: "Rep Mapping", icon: <Link2 className="h-4 w-4" />, ownerAdminOnly: true },
   { to: "/tv", label: "TV Mode", icon: <Tv className="h-4 w-4" /> },
   { to: "/settings", label: "Settings", icon: <SettingsIcon className="h-4 w-4" /> },
 ];

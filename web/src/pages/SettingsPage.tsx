@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 import { fetchOrg, updateOrg } from "@/lib/api";
 import { useMe } from "@/hooks/use-me";
+import { CURRENCY_OPTIONS } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "./IntegrationsPage";
 
@@ -677,6 +678,7 @@ function OrgCard({ canEdit }: { canEdit: boolean }) {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [logo, setLogo] = useState("");
+  const [currency, setCurrency] = useState("USD");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
@@ -685,7 +687,8 @@ function OrgCard({ canEdit }: { canEdit: boolean }) {
     setName(org.name);
     setSlug(org.slug);
     setLogo(org.logo ?? "");
-  }, [org?.id, org?.name, org?.slug, org?.logo]);
+    setCurrency(org.currency ?? "USD");
+  }, [org?.id, org?.name, org?.slug, org?.logo, org?.currency]);
 
   const mut = useMutation({
     mutationFn: () =>
@@ -693,6 +696,7 @@ function OrgCard({ canEdit }: { canEdit: boolean }) {
         name: name.trim(),
         slug: slug.trim(),
         logo: logo.trim() ? logo.trim() : null,
+        currency,
       }),
     onSuccess: () => {
       setSuccess(true);
@@ -801,6 +805,26 @@ function OrgCard({ canEdit }: { canEdit: boolean }) {
               disabled={!canEdit}
               placeholder="https://…/logo.png"
             />
+          </FieldLabel>
+
+          <FieldLabel
+            label="Currency"
+            hint="Used for pipeline values and any money displayed on the dashboard."
+          >
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value)}
+              disabled={!canEdit}
+              className={cn(
+                "w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-emerald-400/40 focus:bg-white/[0.07] disabled:opacity-50",
+              )}
+            >
+              {CURRENCY_OPTIONS.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
           </FieldLabel>
 
           {!canEdit && (

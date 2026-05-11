@@ -29,6 +29,12 @@ const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000;
 export class RcClient {
   private cachedToken: CachedToken | null = null;
   private inflightExchange: Promise<string> | null = null;
+  // When RC's auth API rate-limits us (HTTP 429 / CMN-301), we record the
+  // earliest time at which it's safe to try again. Auth is in the "Auth" tier
+  // (5/min), so further attempts inside that window would simply extend the
+  // ban — we MUST back off rather than retry on every browser refresh.
+  private backoffUntil = 0;
+  private lastError: string | null = null;
   /** Optional callback so the caller can react to token validity changes. */
   public onTokenValidChange?: (valid: boolean) => void;
 
@@ -57,6 +63,16 @@ export class RcClient {
     if (!res.ok) {
       const text = await res.text();
       this.onTokenValidChange?.(false);
+      // On 429, parse Retry-After (seconds) and refuse further exchanges until
+      // that window passes. Default to 60s if the header is missing.
+      if (res.status === 429) {
+        const retryAfter = parseInt(res.headers.get("Retry-After") ?? "60", 10);
+        const waitMs = (Number.isFinite(retryAfter) ? retryAfter : 60) * 1000;
+        this.backoffUntil = Date.now() + waitMs;
+        this.lastError = `RC auth rate-limited (429); backing off for ${Math.ceil(waitMs / 1000)}s`;
+      } else {
+        this.lastError = `JWT exchange failed: HTTP ${res.status}`;
+      }
       throw new Error(`JWT exchange failed: HTTP ${res.status} — ${text.slice(0, 300)}`);
     }
 
@@ -65,6 +81,8 @@ export class RcClient {
       accessToken: data.access_token,
       expiresAt: Date.now() + data.expires_in * 1000,
     };
+    this.backoffUntil = 0;
+    this.lastError = null;
     this.onTokenValidChange?.(true);
     return data.access_token;
   }
@@ -75,6 +93,12 @@ export class RcClient {
       this.cachedToken.expiresAt > Date.now() + TOKEN_REFRESH_MARGIN_MS
     ) {
       return this.cachedToken.accessToken;
+    }
+    // Honor the auth-API backoff: fail fast rather than hitting the token
+    // endpoint and extending the rate-limit window.
+    if (this.backoffUntil > Date.now()) {
+      const secs = Math.ceil((this.backoffUntil - Date.now()) / 1000);
+      throw new Error(`RC auth backoff active — retry in ${secs}s`);
     }
     if (this.inflightExchange) return this.inflightExchange;
     this.inflightExchange = this.exchangeJwt().finally(() => {

@@ -1,0 +1,599 @@
+import type { Prisma } from "@prisma/client";
+import { prisma } from "../../db.js";
+import { logger } from "../../logger.js";
+import { toE164 } from "./phoneMatch.js";
+import {
+  listEnabledUsers,
+  listMeetingsForUser,
+  getEmailActivityCounts,
+} from "./graph.js";
+import {
+  listActivities,
+  listOpportunities,
+  listContacts,
+  listAccounts,
+  listSystemUsers,
+} from "./dynamics.js";
+import type { MicrosoftClient } from "./auth.js";
+
+const locks = new Map<string, Promise<void>>();
+
+function lockKey(orgId: string, sync: string): string {
+  return `${orgId}::${sync}`;
+}
+
+/** Wraps a sync function with a per-(org,sync) re-entrancy lock. */
+async function withLock<T>(
+  key: string,
+  fn: () => Promise<T>,
+): Promise<T | null> {
+  if (locks.has(key)) {
+    logger.debug({ key }, "ms_sync_already_running");
+    return null;
+  }
+  let resolveOuter: () => void = () => {};
+  const lockPromise = new Promise<void>((res) => {
+    resolveOuter = res;
+  });
+  locks.set(key, lockPromise);
+  try {
+    return await fn();
+  } finally {
+    locks.delete(key);
+    resolveOuter();
+  }
+}
+
+// ─── microsoft users ─────────────────────────────────────────────────────────
+
+export async function syncMicrosoftUsers(
+  orgId: string,
+  client: MicrosoftClient,
+): Promise<{ upserted: number }> {
+  const result = await withLock(lockKey(orgId, "ms-users"), async () => {
+    const users = await listEnabledUsers(client);
+    if (users.length === 0) return { upserted: 0 };
+
+    const data: Prisma.MicrosoftUserCreateManyInput[] = users.map((u) => ({
+      organizationId: orgId,
+      msObjectId: u.id,
+      upn: u.userPrincipalName,
+      displayName: u.displayName,
+      mail: u.mail,
+      isEnabled: u.accountEnabled,
+      jobTitle: u.jobTitle,
+      syncedAt: new Date(),
+    }));
+
+    // upsert via createMany skipDuplicates + per-row update for changed fields.
+    await prisma.$transaction(async (tx) => {
+      await tx.microsoftUser.createMany({ data, skipDuplicates: true });
+      for (const u of users) {
+        await tx.microsoftUser.update({
+          where: { organizationId_msObjectId: { organizationId: orgId, msObjectId: u.id } },
+          data: {
+            upn: u.userPrincipalName,
+            displayName: u.displayName,
+            mail: u.mail,
+            isEnabled: u.accountEnabled,
+            jobTitle: u.jobTitle,
+            syncedAt: new Date(),
+          },
+        });
+      }
+    });
+
+    logger.info({ orgId, count: users.length }, "ms_users_synced");
+    return { upserted: users.length };
+  });
+  return result ?? { upserted: 0 };
+}
+
+// ─── meetings ────────────────────────────────────────────────────────────────
+
+export async function syncMeetings(
+  orgId: string,
+  client: MicrosoftClient,
+  options: { lookbackHours?: number; lookaheadHours?: number } = {},
+): Promise<{ upserted: number; users: number }> {
+  const result = await withLock(lockKey(orgId, "ms-meetings"), async () => {
+    const now = Date.now();
+    const lookbackMs = (options.lookbackHours ?? 7 * 24) * 60 * 60_000;
+    const lookaheadMs = (options.lookaheadHours ?? 24) * 60 * 60_000;
+    const windowStart = new Date(now - lookbackMs);
+    const windowEnd = new Date(now + lookaheadMs);
+
+    const users = await prisma.microsoftUser.findMany({
+      where: { organizationId: orgId, isEnabled: true },
+      select: { msObjectId: true, upn: true },
+    });
+
+    let total = 0;
+    for (const u of users) {
+      const events = await listMeetingsForUser(
+        client,
+        u.msObjectId,
+        windowStart,
+        windowEnd,
+      );
+      if (events.length === 0) continue;
+
+      for (const e of events) {
+        const start = new Date(e.start.dateTime + "Z");
+        const end = new Date(e.end.dateTime + "Z");
+        const durationMin = Math.max(
+          0,
+          Math.round((end.getTime() - start.getTime()) / 60_000),
+        );
+        try {
+          await prisma.microsoftMeeting.upsert({
+            where: {
+              organizationId_organizerObjectId_graphEventId: {
+                organizationId: orgId,
+                organizerObjectId: u.msObjectId,
+                graphEventId: e.id,
+              },
+            },
+            create: {
+              organizationId: orgId,
+              organizerObjectId: u.msObjectId,
+              organizerUpn: u.upn,
+              graphEventId: e.id,
+              subject: e.subject ?? null,
+              startTime: start,
+              endTime: end,
+              durationMinutes: durationMin,
+              attendeeCount: e.attendees?.length ?? 0,
+              isOnlineMeeting: true,
+            },
+            update: {
+              subject: e.subject ?? null,
+              startTime: start,
+              endTime: end,
+              durationMinutes: durationMin,
+              attendeeCount: e.attendees?.length ?? 0,
+              syncedAt: new Date(),
+            },
+          });
+          total += 1;
+        } catch (err) {
+          logger.warn({ err, orgId, userId: u.msObjectId, eventId: e.id }, "ms_meeting_upsert_failed");
+        }
+      }
+    }
+    logger.info({ orgId, users: users.length, meetings: total }, "ms_meetings_synced");
+    return { upserted: total, users: users.length };
+  });
+  return result ?? { upserted: 0, users: 0 };
+}
+
+// ─── email counts ────────────────────────────────────────────────────────────
+
+export async function syncEmailCounts(
+  orgId: string,
+  client: MicrosoftClient,
+): Promise<{ upserted: number }> {
+  const result = await withLock(lockKey(orgId, "ms-email"), async () => {
+    let rows;
+    try {
+      rows = await getEmailActivityCounts(client, "D7");
+    } catch (err) {
+      logger.warn({ err, orgId }, "ms_email_report_failed");
+      return { upserted: 0 };
+    }
+    if (rows.length === 0) return { upserted: 0 };
+
+    let upserted = 0;
+    for (const r of rows) {
+      if (!r.date) continue;
+      const date = new Date(r.date + "T00:00:00Z");
+      if (Number.isNaN(date.getTime())) continue;
+      try {
+        await prisma.microsoftEmailDaily.upsert({
+          where: {
+            organizationId_userUpn_date: {
+              organizationId: orgId,
+              userUpn: r.upn,
+              date,
+            },
+          },
+          create: {
+            organizationId: orgId,
+            userUpn: r.upn,
+            date,
+            sentCount: r.sent,
+            receivedCount: r.received,
+            source: "reports",
+          },
+          update: {
+            sentCount: r.sent,
+            receivedCount: r.received,
+            source: "reports",
+            syncedAt: new Date(),
+          },
+        });
+        upserted += 1;
+      } catch (err) {
+        logger.warn({ err, orgId, upn: r.upn }, "ms_email_upsert_failed");
+      }
+    }
+    logger.info({ orgId, rows: rows.length, upserted }, "ms_email_synced");
+    return { upserted };
+  });
+  return result ?? { upserted: 0 };
+}
+
+// ─── dynamics ────────────────────────────────────────────────────────────────
+
+export async function syncDynamicsSystemUsers(
+  orgId: string,
+  client: MicrosoftClient,
+): Promise<{ upserted: number }> {
+  const result = await withLock(lockKey(orgId, "dyn-users"), async () => {
+    const rows = await listSystemUsers(client);
+    for (const r of rows) {
+      try {
+        await prisma.dynamicsSystemUser.upsert({
+          where: {
+            organizationId_dynamicsSystemUserId: {
+              organizationId: orgId,
+              dynamicsSystemUserId: r.systemuserid,
+            },
+          },
+          create: {
+            organizationId: orgId,
+            dynamicsSystemUserId: r.systemuserid,
+            fullName: r.fullname,
+            internalEmailAddress: r.internalemailaddress?.toLowerCase() ?? null,
+            domainName: r.domainname,
+            isDisabled: r.isdisabled,
+            azureActiveDirectoryObjectId: r.azureactivedirectoryobjectid,
+          },
+          update: {
+            fullName: r.fullname,
+            internalEmailAddress: r.internalemailaddress?.toLowerCase() ?? null,
+            domainName: r.domainname,
+            isDisabled: r.isdisabled,
+            azureActiveDirectoryObjectId: r.azureactivedirectoryobjectid,
+            syncedAt: new Date(),
+          },
+        });
+      } catch (err) {
+        logger.warn({ err, orgId, systemuserid: r.systemuserid }, "dyn_user_upsert_failed");
+      }
+    }
+    logger.info({ orgId, count: rows.length }, "dyn_system_users_synced");
+    return { upserted: rows.length };
+  });
+  return result ?? { upserted: 0 };
+}
+
+export async function syncDynamicsActivities(
+  orgId: string,
+  client: MicrosoftClient,
+  modifiedSince?: Date,
+): Promise<{ upserted: number }> {
+  const result = await withLock(lockKey(orgId, "dyn-activities"), async () => {
+    const rows = await listActivities(client, modifiedSince);
+
+    // We'll need owner email for cross-system aggregation; pull the cache map once.
+    const systemUsers = await prisma.dynamicsSystemUser.findMany({
+      where: { organizationId: orgId },
+      select: { dynamicsSystemUserId: true, internalEmailAddress: true },
+    });
+    const emailById = new Map<string, string | null>(
+      systemUsers.map((u) => [u.dynamicsSystemUserId, u.internalEmailAddress]),
+    );
+
+    for (const r of rows) {
+      try {
+        const ownerEmail = r._ownerid_value ? emailById.get(r._ownerid_value) ?? null : null;
+        await prisma.dynamicsActivity.upsert({
+          where: {
+            organizationId_dynamicsActivityId: {
+              organizationId: orgId,
+              dynamicsActivityId: r.activityid,
+            },
+          },
+          create: {
+            organizationId: orgId,
+            dynamicsActivityId: r.activityid,
+            activityTypeCode: r.activitytypecode,
+            subject: r.subject,
+            ownerSystemUserId: r._ownerid_value,
+            ownerEmail,
+            scheduledStart: r.scheduledstart ? new Date(r.scheduledstart) : null,
+            scheduledEnd: r.scheduledend ? new Date(r.scheduledend) : null,
+            actualDurationMinutes: r.actualdurationminutes,
+            statusCode: r.statuscode,
+            stateCode: r.statecode,
+            regardingObjectId: r._regardingobjectid_value,
+            regardingObjectType: null,
+            modifiedOn: r.modifiedon ? new Date(r.modifiedon) : null,
+          },
+          update: {
+            activityTypeCode: r.activitytypecode,
+            subject: r.subject,
+            ownerSystemUserId: r._ownerid_value,
+            ownerEmail,
+            scheduledStart: r.scheduledstart ? new Date(r.scheduledstart) : null,
+            scheduledEnd: r.scheduledend ? new Date(r.scheduledend) : null,
+            actualDurationMinutes: r.actualdurationminutes,
+            statusCode: r.statuscode,
+            stateCode: r.statecode,
+            regardingObjectId: r._regardingobjectid_value,
+            modifiedOn: r.modifiedon ? new Date(r.modifiedon) : null,
+            syncedAt: new Date(),
+          },
+        });
+      } catch (err) {
+        logger.warn({ err, orgId, activityid: r.activityid }, "dyn_activity_upsert_failed");
+      }
+    }
+    logger.info({ orgId, count: rows.length }, "dyn_activities_synced");
+    return { upserted: rows.length };
+  });
+  return result ?? { upserted: 0 };
+}
+
+export async function syncDynamicsOpportunities(
+  orgId: string,
+  client: MicrosoftClient,
+  modifiedSince?: Date,
+): Promise<{ upserted: number }> {
+  const result = await withLock(lockKey(orgId, "dyn-opps"), async () => {
+    const rows = await listOpportunities(client, modifiedSince);
+    const systemUsers = await prisma.dynamicsSystemUser.findMany({
+      where: { organizationId: orgId },
+      select: { dynamicsSystemUserId: true, internalEmailAddress: true },
+    });
+    const emailById = new Map<string, string | null>(
+      systemUsers.map((u) => [u.dynamicsSystemUserId, u.internalEmailAddress]),
+    );
+
+    for (const r of rows) {
+      try {
+        const ownerEmail = r._ownerid_value ? emailById.get(r._ownerid_value) ?? null : null;
+        await prisma.dynamicsOpportunity.upsert({
+          where: {
+            organizationId_dynamicsOpportunityId: {
+              organizationId: orgId,
+              dynamicsOpportunityId: r.opportunityid,
+            },
+          },
+          create: {
+            organizationId: orgId,
+            dynamicsOpportunityId: r.opportunityid,
+            name: r.name,
+            stateCode: r.statecode,
+            statusCode: r.statuscode,
+            estimatedValue: r.estimatedvalue,
+            actualValue: r.actualvalue,
+            ownerSystemUserId: r._ownerid_value,
+            ownerEmail,
+            customerId: r._customerid_value,
+            createdOn: r.createdon ? new Date(r.createdon) : null,
+            actualCloseDate: r.actualclosedate ? new Date(r.actualclosedate) : null,
+            estimatedCloseDate: r.estimatedclosedate ? new Date(r.estimatedclosedate) : null,
+            modifiedOn: r.modifiedon ? new Date(r.modifiedon) : null,
+          },
+          update: {
+            name: r.name,
+            stateCode: r.statecode,
+            statusCode: r.statuscode,
+            estimatedValue: r.estimatedvalue,
+            actualValue: r.actualvalue,
+            ownerSystemUserId: r._ownerid_value,
+            ownerEmail,
+            customerId: r._customerid_value,
+            createdOn: r.createdon ? new Date(r.createdon) : null,
+            actualCloseDate: r.actualclosedate ? new Date(r.actualclosedate) : null,
+            estimatedCloseDate: r.estimatedclosedate ? new Date(r.estimatedclosedate) : null,
+            modifiedOn: r.modifiedon ? new Date(r.modifiedon) : null,
+            syncedAt: new Date(),
+          },
+        });
+      } catch (err) {
+        logger.warn({ err, orgId, opportunityid: r.opportunityid }, "dyn_opp_upsert_failed");
+      }
+    }
+    logger.info({ orgId, count: rows.length }, "dyn_opportunities_synced");
+    return { upserted: rows.length };
+  });
+  return result ?? { upserted: 0 };
+}
+
+export async function syncDynamicsContactsAccountsAndRebuildIndex(
+  orgId: string,
+  client: MicrosoftClient,
+): Promise<{ contacts: number; accounts: number; indexEntries: number }> {
+  const result = await withLock(
+    lockKey(orgId, "dyn-contacts-accounts"),
+    async () => {
+      const [contacts, accounts] = await Promise.all([
+        listContacts(client),
+        listAccounts(client),
+      ]);
+
+      // Upsert accounts first so contact parent lookups can resolve names.
+      const accountNameById = new Map<string, string | null>();
+      for (const a of accounts) {
+        accountNameById.set(a.accountid, a.name);
+        try {
+          await prisma.dynamicsAccount.upsert({
+            where: {
+              organizationId_dynamicsAccountId: {
+                organizationId: orgId,
+                dynamicsAccountId: a.accountid,
+              },
+            },
+            create: {
+              organizationId: orgId,
+              dynamicsAccountId: a.accountid,
+              name: a.name,
+              telephone1: a.telephone1,
+              telephone2: a.telephone2,
+              mainPhone: a.telephone3,
+              primaryContactId: a._primarycontactid_value,
+              modifiedOn: a.modifiedon ? new Date(a.modifiedon) : null,
+            },
+            update: {
+              name: a.name,
+              telephone1: a.telephone1,
+              telephone2: a.telephone2,
+              mainPhone: a.telephone3,
+              primaryContactId: a._primarycontactid_value,
+              modifiedOn: a.modifiedon ? new Date(a.modifiedon) : null,
+              syncedAt: new Date(),
+            },
+          });
+        } catch (err) {
+          logger.warn({ err, accountid: a.accountid }, "dyn_account_upsert_failed");
+        }
+      }
+
+      for (const c of contacts) {
+        const parentName = c._parentcustomerid_value
+          ? accountNameById.get(c._parentcustomerid_value) ?? null
+          : null;
+        try {
+          await prisma.dynamicsContact.upsert({
+            where: {
+              organizationId_dynamicsContactId: {
+                organizationId: orgId,
+                dynamicsContactId: c.contactid,
+              },
+            },
+            create: {
+              organizationId: orgId,
+              dynamicsContactId: c.contactid,
+              firstName: c.firstname,
+              lastName: c.lastname,
+              fullName: c.fullname,
+              email: c.emailaddress1,
+              telephone1: c.telephone1,
+              telephone2: c.telephone2,
+              mobilePhone: c.mobilephone,
+              parentAccountId: c._parentcustomerid_value,
+              parentAccountName: parentName,
+              modifiedOn: c.modifiedon ? new Date(c.modifiedon) : null,
+            },
+            update: {
+              firstName: c.firstname,
+              lastName: c.lastname,
+              fullName: c.fullname,
+              email: c.emailaddress1,
+              telephone1: c.telephone1,
+              telephone2: c.telephone2,
+              mobilePhone: c.mobilephone,
+              parentAccountId: c._parentcustomerid_value,
+              parentAccountName: parentName,
+              modifiedOn: c.modifiedon ? new Date(c.modifiedon) : null,
+              syncedAt: new Date(),
+            },
+          });
+        } catch (err) {
+          logger.warn({ err, contactid: c.contactid }, "dyn_contact_upsert_failed");
+        }
+      }
+
+      // Rebuild the phone index. We wipe + bulk-create inside a transaction so
+      // there's no window where lookups return half-truths.
+      const indexRows: Prisma.PhoneIndexCreateManyInput[] = [];
+      for (const a of accounts) {
+        for (const raw of [a.telephone1, a.telephone2, a.telephone3]) {
+          const e164 = toE164(raw);
+          if (!e164) continue;
+          indexRows.push({
+            organizationId: orgId,
+            e164,
+            recordType: "account",
+            recordId: a.accountid,
+            recordName: a.name,
+            parentId: null,
+            parentName: null,
+          });
+        }
+      }
+      for (const c of contacts) {
+        const parentName = c._parentcustomerid_value
+          ? accountNameById.get(c._parentcustomerid_value) ?? null
+          : null;
+        for (const raw of [c.telephone1, c.telephone2, c.mobilephone]) {
+          const e164 = toE164(raw);
+          if (!e164) continue;
+          indexRows.push({
+            organizationId: orgId,
+            e164,
+            recordType: "contact",
+            recordId: c.contactid,
+            recordName: c.fullname ?? `${c.firstname ?? ""} ${c.lastname ?? ""}`.trim(),
+            parentId: c._parentcustomerid_value,
+            parentName,
+          });
+        }
+      }
+
+      await prisma.$transaction([
+        prisma.phoneIndex.deleteMany({ where: { organizationId: orgId } }),
+        prisma.phoneIndex.createMany({ data: indexRows }),
+      ]);
+
+      logger.info(
+        { orgId, contacts: contacts.length, accounts: accounts.length, indexEntries: indexRows.length },
+        "dyn_contacts_accounts_synced",
+      );
+      return {
+        contacts: contacts.length,
+        accounts: accounts.length,
+        indexEntries: indexRows.length,
+      };
+    },
+  );
+  return result ?? { contacts: 0, accounts: 0, indexEntries: 0 };
+}
+
+// ─── timestamp tracking ──────────────────────────────────────────────────────
+
+interface SyncMetadata {
+  lastSync?: Record<string, string>;
+}
+
+export async function recordSyncTimestamp(
+  orgId: string,
+  syncName: string,
+): Promise<void> {
+  const integration = await prisma.integration.findUnique({
+    where: {
+      organizationId_provider: { organizationId: orgId, provider: "MICROSOFT" },
+    },
+    select: { metadata: true },
+  });
+  if (!integration) return;
+  const meta = (integration.metadata as SyncMetadata) ?? {};
+  const lastSync = { ...(meta.lastSync ?? {}), [syncName]: new Date().toISOString() };
+  await prisma.integration.update({
+    where: {
+      organizationId_provider: { organizationId: orgId, provider: "MICROSOFT" },
+    },
+    data: {
+      metadata: { ...meta, lastSync } as Prisma.InputJsonValue,
+      lastSyncedAt: new Date(),
+    },
+  });
+}
+
+export async function getLastSyncTimestamp(
+  orgId: string,
+  syncName: string,
+): Promise<Date | null> {
+  const integration = await prisma.integration.findUnique({
+    where: {
+      organizationId_provider: { organizationId: orgId, provider: "MICROSOFT" },
+    },
+    select: { metadata: true },
+  });
+  if (!integration) return null;
+  const ts = ((integration.metadata as SyncMetadata)?.lastSync ?? {})[syncName];
+  return ts ? new Date(ts) : null;
+}

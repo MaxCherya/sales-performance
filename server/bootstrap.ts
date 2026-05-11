@@ -111,9 +111,64 @@ async function migrateLegacyGroupsJson(orgId: string): Promise<void> {
   }
 }
 
+interface MicrosoftCredentials {
+  tenantId: string;
+  clientId: string;
+  clientSecret: string;
+  dynamicsUrl: string;
+}
+
+/**
+ * Like the RC seeder — if MS_TENANT_ID / MS_CLIENT_ID / MS_CLIENT_SECRET /
+ * DYNAMICS_URL are set AND no Microsoft integration row exists yet, create one
+ * marked CONNECTED so the scheduler picks it up on the next boot.
+ *
+ * After the first successful boot the env vars can be removed.
+ */
+async function seedMicrosoftIntegrationFromEnv(orgId: string): Promise<void> {
+  const existing = await prisma.integration.findUnique({
+    where: { organizationId_provider: { organizationId: orgId, provider: "MICROSOFT" } },
+  });
+  if (existing) return;
+
+  if (
+    !env.MS_TENANT_ID ||
+    !env.MS_CLIENT_ID ||
+    !env.MS_CLIENT_SECRET ||
+    !env.DYNAMICS_URL
+  ) {
+    logger.debug({ orgId }, "no_microsoft_env_to_seed_from");
+    return;
+  }
+
+  const creds: MicrosoftCredentials = {
+    tenantId: env.MS_TENANT_ID,
+    clientId: env.MS_CLIENT_ID,
+    clientSecret: env.MS_CLIENT_SECRET,
+    dynamicsUrl: env.DYNAMICS_URL.replace(/\/+$/, ""),
+  };
+
+  await prisma.integration.create({
+    data: {
+      organizationId: orgId,
+      provider: "MICROSOFT",
+      status: "CONNECTED",
+      encryptedCredentials: new Uint8Array(encryptJson(creds)),
+      metadata: {
+        seededFromEnv: true,
+        seededAt: new Date().toISOString(),
+        dynamicsUrl: creds.dynamicsUrl,
+      },
+    },
+  });
+
+  logger.info({ orgId }, "microsoft_integration_seeded_from_env");
+}
+
 export async function bootstrap(): Promise<{ defaultOrgId: string }> {
   const org = await ensureDefaultOrg();
   await seedRingCentralIntegrationFromEnv(org.id);
+  await seedMicrosoftIntegrationFromEnv(org.id);
   await migrateLegacyGroupsJson(org.id);
   return { defaultOrgId: org.id };
 }

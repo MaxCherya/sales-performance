@@ -84,10 +84,25 @@ export function LiveCallFeed({
                         <span className="truncate font-medium text-foreground">{item.repName}</span>
                         <span className="text-xs text-muted-foreground">·</span>
                         <span className="truncate text-xs text-muted-foreground">
-                          {item.counterpartyName || formatPhone(item.counterpartyNumber)}
+                          {item.contact?.name ||
+                            item.counterpartyName ||
+                            formatPhone(item.counterpartyNumber)}
                         </span>
+                        {item.contact && (
+                          <span className="inline-flex items-center rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-200 ring-1 ring-sky-400/20">
+                            CRM
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-muted-foreground">
+                        {item.contact?.parentName && (
+                          <>
+                            <span className="text-foreground/70">
+                              {item.contact.parentName}
+                            </span>
+                            <span> · </span>
+                          </>
+                        )}
                         {formatClockTime(item.startTime)} · {formatRelativeTime(item.startTime)}
                       </div>
                     </div>

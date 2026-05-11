@@ -74,6 +74,18 @@ export interface RepStats {
   avgDurationSec: number;
   connectRate: number;
   lastCallAt: string | null;
+  meetings?: { count: number; totalMinutes: number };
+  email?: { sent: number; received: number };
+  dynamics?: {
+    activities: { phonecall: number; email: number; appointment: number; task: number };
+    opportunities: {
+      open: number;
+      won: number;
+      lost: number;
+      openValue: number;
+      wonValue: number;
+    };
+  };
 }
 
 export interface CallItem {
@@ -90,6 +102,12 @@ export interface CallItem {
   missed: boolean;
   connected: boolean;
   hasRecording: boolean;
+  contact?: {
+    type: "contact" | "account";
+    id: string;
+    name: string | null;
+    parentName: string | null;
+  } | null;
 }
 
 export type TimeRange =
@@ -109,6 +127,22 @@ export const ALL_RANGES: TimeRange[] = [
   "lastMonth",
 ];
 
+export interface PipelineSummary {
+  openCount: number;
+  wonCount: number;
+  lostCount: number;
+  openValue: number;
+  wonValue: number;
+  winRate: number;
+  topOpen: {
+    id: string;
+    name: string;
+    estimatedValue: number;
+    ownerName: string | null;
+    customerName: string | null;
+  }[];
+}
+
 export interface AggregatedStats {
   range: TimeRange;
   generatedAt: string;
@@ -123,10 +157,21 @@ export interface AggregatedStats {
     avgDurationSec: number;
     connectRate: number;
     activeReps: number;
+    meetings?: { count: number; totalMinutes: number };
+    email?: { sent: number; received: number };
+    dynamics?: {
+      activities: number;
+      opportunitiesOpen: number;
+      opportunitiesWon: number;
+      opportunitiesLost: number;
+      openValue: number;
+      wonValue: number;
+    };
   };
   reps: RepStats[];
   hourly: { hour: number; outbound: number; inbound: number; missed: number }[];
   calls: CallItem[];
+  pipeline?: PipelineSummary;
 }
 
 export type GroupColor =

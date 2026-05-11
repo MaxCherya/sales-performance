@@ -2,7 +2,7 @@ import type { AggregatedStats, GroupDoc, HealthInfo, TimeRange } from "./types";
 
 export interface IntegrationRow {
   id: string;
-  provider: "RINGCENTRAL";
+  provider: "RINGCENTRAL" | "MICROSOFT";
   status: "CONNECTED" | "DISCONNECTED" | "ERROR";
   lastSyncedAt: string | null;
   lastError: string | null;
@@ -249,6 +249,7 @@ export interface OrgInfo {
   name: string;
   slug: string;
   logo: string | null;
+  currency: string;
   createdAt: string;
   _count: { members: number; invitations: number };
 }
@@ -262,7 +263,10 @@ export async function updateOrg(input: {
   name?: string;
   slug?: string;
   logo?: string | null;
-}): Promise<{ org: { id: string; name: string; slug: string; logo: string | null } }> {
+  currency?: string;
+}): Promise<{
+  org: { id: string; name: string; slug: string; logo: string | null; currency: string };
+}> {
   const res = await fetch(`/api/org`, {
     ...FETCH_DEFAULTS,
     method: "PATCH",
@@ -274,4 +278,143 @@ export async function updateOrg(input: {
     throw new Error(body.error || `API ${res.status}`);
   }
   return res.json();
+}
+
+// ─── microsoft 365 + dynamics ────────────────────────────────────────────────
+
+export interface ConnectMicrosoftInput {
+  tenantId: string;
+  clientId: string;
+  clientSecret: string;
+  dynamicsUrl: string;
+}
+
+export interface MicrosoftStatus {
+  integration: {
+    id: string;
+    status: "CONNECTED" | "DISCONNECTED" | "ERROR";
+    lastSyncedAt: string | null;
+    lastError: string | null;
+    metadata: Record<string, unknown> & {
+      lastSync?: Record<string, string>;
+      dynamicsUrl?: string;
+    };
+    createdAt: string;
+    updatedAt: string;
+  } | null;
+  counts: {
+    microsoftUsers: number;
+    meetings: number;
+    emailDays: number;
+    dynamicsActivities: number;
+    dynamicsOpportunities: number;
+    dynamicsContacts: number;
+    dynamicsAccounts: number;
+    dynamicsSystemUsers: number;
+    phoneIndexEntries: number;
+  };
+}
+
+export async function fetchMicrosoftStatus(): Promise<MicrosoftStatus> {
+  const res = await fetch(`/api/integrations/microsoft/status`, FETCH_DEFAULTS);
+  return jsonOrThrow(res);
+}
+
+export async function connectMicrosoft(
+  input: ConnectMicrosoftInput,
+): Promise<{ id: string; provider: string; status: string }> {
+  const res = await fetch(`/api/integrations/microsoft`, {
+    ...FETCH_DEFAULTS,
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.detail || body.error || `API ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function disconnectMicrosoft(): Promise<void> {
+  const res = await fetch(`/api/integrations/microsoft`, {
+    ...FETCH_DEFAULTS,
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+}
+
+export async function triggerMicrosoftSync(): Promise<void> {
+  const res = await fetch(`/api/integrations/microsoft/sync-now`, {
+    ...FETCH_DEFAULTS,
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+}
+
+// ─── rep mapping ─────────────────────────────────────────────────────────────
+
+export interface RepMappingRow {
+  id: string;
+  displayName: string;
+  email: string | null;
+  rcExtId: string | null;
+  msObjectId: string | null;
+  dynamicsSystemUserId: string | null;
+  autoMatched: boolean;
+}
+
+export interface MappingPickerData {
+  mappings: RepMappingRow[];
+  rcReps: { extId: string; name: string; email: string | null }[];
+  msUsers: { msObjectId: string; upn: string; mail: string | null; displayName: string }[];
+  dynUsers: { dynamicsSystemUserId: string; fullName: string | null; email: string | null }[];
+}
+
+export async function fetchRepMapping(): Promise<MappingPickerData> {
+  const res = await fetch(`/api/rep-mapping`, FETCH_DEFAULTS);
+  return jsonOrThrow(res);
+}
+
+export async function updateRepMapping(
+  id: string,
+  patch: Partial<{
+    displayName: string;
+    rcExtId: string | null;
+    msObjectId: string | null;
+    dynamicsSystemUserId: string | null;
+  }>,
+): Promise<{ mapping: RepMappingRow }> {
+  const res = await fetch(`/api/rep-mapping/${id}`, {
+    ...FETCH_DEFAULTS,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `API ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function deleteRepMapping(id: string): Promise<void> {
+  const res = await fetch(`/api/rep-mapping/${id}`, {
+    ...FETCH_DEFAULTS,
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(`API ${res.status}`);
+}
+
+export async function autoRematchReps(): Promise<{
+  matched: number;
+  unmatchedRc: number;
+  unmatchedMs: number;
+  unmatchedDyn: number;
+}> {
+  const res = await fetch(`/api/rep-mapping/auto-rematch`, {
+    ...FETCH_DEFAULTS,
+    method: "POST",
+  });
+  return jsonOrThrow(res);
 }
