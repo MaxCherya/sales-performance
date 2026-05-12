@@ -57,7 +57,8 @@ export type TimeRange =
   | "week"
   | "month"
   | "thisMonth"
-  | "lastMonth";
+  | "lastMonth"
+  | "custom";
 
 export const RANGE_LABELS: Record<TimeRange, string> = {
   today: "Today",
@@ -66,9 +67,11 @@ export const RANGE_LABELS: Record<TimeRange, string> = {
   month: "Last 30 days",
   thisMonth: "This month",
   lastMonth: "Last month",
+  custom: "Custom range",
 };
 
-export const RANGE_ORDER: TimeRange[] = [
+/** Fixed presets shown in the dropdown. "custom" gets its own entry point. */
+export const RANGE_ORDER: Exclude<TimeRange, "custom">[] = [
   "today",
   "yesterday",
   "week",
@@ -115,6 +118,12 @@ export interface AggregatedStats {
     email?: { sent: number; received: number };
     dynamics?: {
       activities: number;
+      activityBreakdown: {
+        phonecall: number;
+        email: number;
+        appointment: number;
+        task: number;
+      };
       opportunitiesOpen: number;
       opportunitiesWon: number;
       opportunitiesLost: number;

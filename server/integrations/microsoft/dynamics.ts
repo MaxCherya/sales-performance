@@ -44,6 +44,24 @@ export interface DynamicsContactRow {
   telephone2: string | null;
   mobilephone: string | null;
   _parentcustomerid_value: string | null;
+  _ownerid_value: string | null;
+  modifiedon: string;
+}
+
+export interface DynamicsLeadRow {
+  leadid: string;
+  subject: string | null;
+  fullname: string | null;
+  firstname: string | null;
+  lastname: string | null;
+  companyname: string | null;
+  emailaddress1: string | null;
+  telephone1: string | null;
+  mobilephone: string | null;
+  statecode: number | null;
+  statuscode: number | null;
+  _ownerid_value: string | null;
+  createdon: string | null;
   modifiedon: string;
 }
 
@@ -54,6 +72,7 @@ export interface DynamicsAccountRow {
   telephone2: string | null;
   telephone3: string | null;
   _primarycontactid_value: string | null;
+  _ownerid_value: string | null;
   modifiedon: string;
 }
 
@@ -145,17 +164,27 @@ export async function listContacts(client: MicrosoftClient): Promise<DynamicsCon
   const base = client.dynamicsBaseUrl + API_PATH;
   const params = new URLSearchParams({
     $select:
-      "contactid,firstname,lastname,fullname,emailaddress1,telephone1,telephone2,mobilephone,_parentcustomerid_value,modifiedon",
+      "contactid,firstname,lastname,fullname,emailaddress1,telephone1,telephone2,mobilephone,_parentcustomerid_value,_ownerid_value,modifiedon",
     $top: "5000",
   });
   return pagedGet<DynamicsContactRow>(client, base, `/contacts?${params.toString()}`);
+}
+
+export async function listLeads(client: MicrosoftClient): Promise<DynamicsLeadRow[]> {
+  const base = client.dynamicsBaseUrl + API_PATH;
+  const params = new URLSearchParams({
+    $select:
+      "leadid,subject,fullname,firstname,lastname,companyname,emailaddress1,telephone1,mobilephone,statecode,statuscode,_ownerid_value,createdon,modifiedon",
+    $top: "5000",
+  });
+  return pagedGet<DynamicsLeadRow>(client, base, `/leads?${params.toString()}`);
 }
 
 export async function listAccounts(client: MicrosoftClient): Promise<DynamicsAccountRow[]> {
   const base = client.dynamicsBaseUrl + API_PATH;
   const params = new URLSearchParams({
     $select:
-      "accountid,name,telephone1,telephone2,telephone3,_primarycontactid_value,modifiedon",
+      "accountid,name,telephone1,telephone2,telephone3,_primarycontactid_value,_ownerid_value,modifiedon",
     $top: "5000",
   });
   return pagedGet<DynamicsAccountRow>(client, base, `/accounts?${params.toString()}`);

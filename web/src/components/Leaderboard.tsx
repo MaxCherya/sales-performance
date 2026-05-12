@@ -3,8 +3,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useUiStore, type SortKey } from "@/stores/ui-store";
 import { formatDuration, formatPercent, formatRelativeTime } from "@/lib/format";
+import { downloadCsv, isoForFilename } from "@/lib/csv";
 import { motion } from "motion/react";
-import { ArrowDown, ArrowUp, Check, Trophy } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Download, Trophy } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { RepStats } from "@/lib/types";
 
@@ -47,6 +48,33 @@ function avatarPalette(extId: string): string {
   return palette[h % palette.length]!;
 }
 
+function exportLeaderboardCsv(reps: RepStats[]): void {
+  const rows = reps.map((r) => ({
+    Rep: r.name,
+    "Outbound calls": r.outboundTotal,
+    "Inbound calls": r.inboundTotal,
+    "Missed calls": r.missed,
+    "Total calls": r.outboundTotal + r.inboundTotal,
+    "Talk time (sec)": r.totalTalkSec,
+    "Avg call (sec)": r.avgDurationSec,
+    "Connect rate": (r.connectRate * 100).toFixed(1) + "%",
+    "Last call": r.lastCallAt ?? "",
+    "MS meetings": r.meetings?.count ?? "",
+    "MS meeting minutes": r.meetings?.totalMinutes ?? "",
+    "Mailbox sent": r.email?.sent ?? "",
+    "Mailbox received": r.email?.received ?? "",
+    "CRM calls logged": r.dynamics?.activities.phonecall ?? "",
+    "CRM emails logged": r.dynamics?.activities.email ?? "",
+    "CRM appointments": r.dynamics?.activities.appointment ?? "",
+    "CRM tasks": r.dynamics?.activities.task ?? "",
+    "Opps open": r.dynamics?.opportunities.open ?? "",
+    "Opps won": r.dynamics?.opportunities.won ?? "",
+    "Opps lost": r.dynamics?.opportunities.lost ?? "",
+    "Open pipeline value": r.dynamics?.opportunities.openValue ?? "",
+  }));
+  downloadCsv(`leaderboard-${isoForFilename()}.csv`, rows);
+}
+
 export function Leaderboard({ reps }: { reps: RepStats[] }) {
   const sortBy = useUiStore((s) => s.sortBy);
   const setSortBy = useUiStore((s) => s.setSortBy);
@@ -66,10 +94,21 @@ export function Leaderboard({ reps }: { reps: RepStats[] }) {
           <CardTitle>Leaderboard</CardTitle>
           <span className="text-xs text-muted-foreground">click rows to filter</span>
         </div>
-        <span className="text-xs text-muted-foreground">
-          {filterActive ? `${selectedCount} selected · ` : ""}
-          {reps.length} reps
-        </span>
+        <div className="flex items-center gap-3">
+          <span className="text-xs text-muted-foreground">
+            {filterActive ? `${selectedCount} selected · ` : ""}
+            {reps.length} reps
+          </span>
+          <button
+            type="button"
+            onClick={() => exportLeaderboardCsv(sorted)}
+            title="Download CSV"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
+          >
+            <Download className="h-3 w-3" />
+            CSV
+          </button>
+        </div>
       </CardHeader>
       <CardContent className="p-0">
         {reps.length === 0 ? (

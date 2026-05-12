@@ -27,6 +27,29 @@ export async function enrichWithMicrosoft(
   const windowStart = new Date(stats.windowStart);
   const windowEnd = new Date(stats.windowEnd);
 
+  // Microsoft's email report stores `date` as a calendar date (no time).
+  // Postgres compares a DATE column to a TIMESTAMP by truncating the
+  // timestamp to a date — which makes the window's first hour leak into the
+  // previous calendar day's row (e.g. yesterday's UK window starts 23:00 UTC
+  // the day before, dragging in that earlier day's email row). We bypass the
+  // problem by computing the user-facing calendar dates in the server's local
+  // TZ and re-anchoring them as UTC midnight, so the date<->date comparison
+  // is unambiguous.
+  const emailStartDate = new Date(
+    Date.UTC(
+      windowStart.getFullYear(),
+      windowStart.getMonth(),
+      windowStart.getDate(),
+    ),
+  );
+  const emailEndDate = new Date(
+    Date.UTC(
+      windowEnd.getFullYear(),
+      windowEnd.getMonth(),
+      windowEnd.getDate(),
+    ),
+  );
+
   const [mappings, msUsers, dynUsers] = await Promise.all([
     prisma.repMapping.findMany({
       where: { organizationId: orgId },
@@ -75,10 +98,12 @@ export async function enrichWithMicrosoft(
       },
       select: { organizerUpn: true, durationMinutes: true },
     }),
+    // True per-user-per-day rows from getEmailActivityUserDetail(date=…).
+    // Filter by the dashboard's window like every other range-bound metric.
     prisma.microsoftEmailDaily.findMany({
       where: {
         organizationId: orgId,
-        date: { gte: windowStart, lte: windowEnd },
+        date: { gte: emailStartDate, lte: emailEndDate },
       },
       select: { userUpn: true, sentCount: true, receivedCount: true },
     }),
@@ -224,6 +249,7 @@ export async function enrichWithMicrosoft(
   let teamSent = 0;
   let teamReceived = 0;
   let teamActs = 0;
+  const teamActBreakdown = { phonecall: 0, email: 0, appointment: 0, task: 0 };
   let teamOpen = 0;
   let teamWon = 0;
   let teamLost = 0;
@@ -235,6 +261,10 @@ export async function enrichWithMicrosoft(
     teamSent += b.sent;
     teamReceived += b.received;
     teamActs += b.acts.phonecall + b.acts.email + b.acts.appointment + b.acts.task;
+    teamActBreakdown.phonecall += b.acts.phonecall;
+    teamActBreakdown.email += b.acts.email;
+    teamActBreakdown.appointment += b.acts.appointment;
+    teamActBreakdown.task += b.acts.task;
     teamOpen += b.opps.open;
     teamWon += b.opps.won;
     teamLost += b.opps.lost;
@@ -321,6 +351,7 @@ export async function enrichWithMicrosoft(
       email: { sent: teamSent, received: teamReceived },
       dynamics: {
         activities: teamActs,
+        activityBreakdown: teamActBreakdown,
         opportunitiesOpen: teamOpen,
         opportunitiesWon: teamWon,
         opportunitiesLost: teamLost,

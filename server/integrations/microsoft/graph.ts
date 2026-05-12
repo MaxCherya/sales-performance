@@ -95,9 +95,9 @@ export async function listMeetingsForUser(
 }
 
 /**
- * Tenant-wide daily email counts from the Graph Reports API. Returns counts
- * per UPN over the requested period without per-user iteration. CSV-only —
- * we parse it ourselves.
+ * Per-user email counts for the requested period (rolling aggregate). Returns
+ * one row per user with their totals over the last N days. Used only as a
+ * fallback when per-day fetches aren't possible.
  */
 export async function getEmailActivityCounts(
   client: MicrosoftClient,
@@ -113,6 +113,35 @@ export async function getEmailActivityCounts(
   }
   const csv = await res.text();
   return parseEmailActivityCsv(csv);
+}
+
+/**
+ * Per-user email counts for a single day. Microsoft caps this to the last
+ * 30 days, and today's data isn't published until tomorrow (~24h lag).
+ * Each row's sent/received counts reflect that specific date — not a rolling
+ * aggregate — so we can store true per-day granularity.
+ */
+export async function getEmailActivityForDate(
+  client: MicrosoftClient,
+  date: string,
+): Promise<DailyEmailCount[]> {
+  // Format MUST be YYYY-MM-DD with no quotes for the date= variant.
+  const url = `${GRAPH}/reports/getEmailActivityUserDetail(date=${date})`;
+  const res = await client.fetch("graph", url, {
+    headers: { Accept: "text/csv" },
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    // 404 from this endpoint = date is outside the 30-day window or hasn't
+    // been published yet (today). Surface as empty rather than blowing up
+    // the whole sync.
+    if (res.status === 404) return [];
+    throw new Error(
+      `Graph email report (date=${date}) → ${res.status}: ${text.slice(0, 400)}`,
+    );
+  }
+  const csv = await res.text();
+  return parseEmailActivityCsv(csv).map((r) => ({ ...r, date }));
 }
 
 function parseEmailActivityCsv(csv: string): DailyEmailCount[] {

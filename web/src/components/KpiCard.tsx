@@ -1,5 +1,6 @@
 import { Card } from "@/components/ui/card";
 import { AnimatedCounter } from "./AnimatedCounter";
+import { MetricInfo, type MetricKey } from "./MetricInfo";
 import { cn } from "@/lib/utils";
 import type { LucideIcon } from "lucide-react";
 
@@ -10,6 +11,7 @@ interface Props {
   formatter?: (n: number) => string;
   accent?: "primary" | "violet" | "amber" | "rose" | "sky" | "teal";
   subtitle?: string;
+  metricKey?: MetricKey;
 }
 
 const accents: Record<NonNullable<Props["accent"]>, string> = {
@@ -21,7 +23,7 @@ const accents: Record<NonNullable<Props["accent"]>, string> = {
   teal: "from-teal-500/20 via-teal-500/5 to-transparent text-teal-300",
 };
 
-export function KpiCard({ label, value, icon: Icon, formatter, accent = "primary", subtitle }: Props) {
+export function KpiCard({ label, value, icon: Icon, formatter, accent = "primary", subtitle, metricKey }: Props) {
   const accentClass = accents[accent];
   return (
     <Card className="relative overflow-hidden">
@@ -33,7 +35,10 @@ export function KpiCard({ label, value, icon: Icon, formatter, accent = "primary
       />
       <div className="relative flex flex-col gap-2 p-5">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-medium text-muted-foreground">{label}</span>
+          <span className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+            {label}
+            {metricKey && <MetricInfo metricKey={metricKey} />}
+          </span>
           <span className={cn("rounded-md p-1.5 ring-1 ring-white/10", accentClass)}>
             <Icon className="h-4 w-4" />
           </span>

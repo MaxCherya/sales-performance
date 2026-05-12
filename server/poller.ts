@@ -1,12 +1,19 @@
 import { aggregate, buildExtensionMap } from "./aggregator.js";
-import { clearError, getStats, recordError, setStats, setTokenValid } from "./cache.js";
+import {
+  cacheRawCalls,
+  clearError,
+  getStats,
+  recordError,
+  setStats,
+  setTokenValid,
+} from "./cache.js";
 import { rangeWindow } from "./dateRange.js";
 import { prisma } from "./db.js";
 import { decryptJson } from "./crypto.js";
 import { env } from "./env.js";
 import { logger } from "./logger.js";
 import { RcClient, type RingCentralCredentials } from "./ringcentral.js";
-import type { RcExtension, TimeRange } from "./types.js";
+import type { AggregatedStats, RcExtension, TimeRange } from "./types.js";
 
 interface ExtensionCache {
   records: RcExtension[];
@@ -128,6 +135,41 @@ async function fetchAndCacheRange(orgId: string, range: TimeRange): Promise<void
     logger.error({ err, orgId, range }, "poll_failed");
     throw err;
   }
+}
+
+/**
+ * Compute stats for an arbitrary [start, end] window. No caching, no
+ * background polling — called from `GET /api/stats?range=custom`. Latency
+ * scales with the window size and RC's call-log pagination, so the client
+ * should show a loading state. Returns null if the org has no RC integration
+ * configured (route surfaces this as 503).
+ */
+export async function computeCustomRange(
+  orgId: string,
+  start: Date,
+  end: Date,
+): Promise<AggregatedStats | null> {
+  const client = await getClient(orgId);
+  if (!client) return null;
+
+  const extMap = await getExtensionMap(orgId, client);
+  // Allow up to 60 pages (~15 000 calls) before truncating — generous enough
+  // for any reasonable "last quarter" sweep without letting a year-wide
+  // request DoS RC's rate budget.
+  const records = await client.fetchCallLog({
+    dateFrom: start,
+    dateTo: end,
+    maxPages: 60,
+  });
+  // Park raw records in the in-memory cache so the call-detail modal can
+  // still open for calls fetched via a custom range (otherwise GET
+  // /api/calls/:id 404s for these).
+  cacheRawCalls(orgId, records);
+  // For windows ≤ 24 hours we render the per-hour chart; longer ranges drop
+  // it (the chart aggregates across days into the same 24-hour axis and
+  // becomes confusing).
+  const includeHourly = end.getTime() - start.getTime() <= 25 * 60 * 60_000;
+  return aggregate("custom" as TimeRange, records, extMap, start, end, includeHourly);
 }
 
 export async function refreshRange(orgId: string, range: TimeRange): Promise<void> {

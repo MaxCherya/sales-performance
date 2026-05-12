@@ -1,7 +1,16 @@
 import { motion } from "motion/react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Crown, Scale } from "lucide-react";
+import {
+  Briefcase,
+  CalendarClock,
+  Crown,
+  Mail,
+  Phone,
+  Scale,
+} from "lucide-react";
 import { formatDuration, formatPercent, formatRelativeTime } from "@/lib/format";
+import { formatMoney, useCurrency } from "@/lib/money";
+import { MetricInfo, type MetricKey } from "./MetricInfo";
 import { cn } from "@/lib/utils";
 import type { RepStats } from "@/lib/types";
 
@@ -24,64 +33,197 @@ function totalCalls(r: RepStats): number {
   return r.outboundTotal + r.inboundTotal;
 }
 
+type BarTone = "emerald" | "violet" | "amber" | "rose" | "sky" | "teal";
+
 interface MetricDef {
   key: string;
   label: string;
   /** higher value = better (gold) */
   higherIsBetter: boolean;
   getValue: (r: RepStats) => number;
-  formatValue: (v: number) => string;
-  barTone: "emerald" | "violet" | "amber" | "rose";
+  formatValue: (v: number, currency: string) => string;
+  barTone: BarTone;
+  helpKey?: MetricKey;
 }
 
-const METRICS: MetricDef[] = [
+interface SectionDef {
+  key: string;
+  title: string;
+  icon: React.ElementType;
+  accent: string;
+  metrics: MetricDef[];
+}
+
+const SECTIONS: SectionDef[] = [
   {
-    key: "calls",
-    label: "Calls",
-    higherIsBetter: true,
-    getValue: totalCalls,
-    formatValue: (v) => v.toString(),
-    barTone: "emerald",
+    key: "rc",
+    title: "RingCentral",
+    icon: Phone,
+    accent: "text-emerald-300",
+    metrics: [
+      {
+        key: "calls",
+        label: "Calls",
+        higherIsBetter: true,
+        getValue: totalCalls,
+        formatValue: (v) => v.toString(),
+        barTone: "emerald",
+        helpKey: "calls",
+      },
+      {
+        key: "talk",
+        label: "Talk time",
+        higherIsBetter: true,
+        getValue: (r) => r.totalTalkSec,
+        formatValue: (v) => formatDuration(v),
+        barTone: "violet",
+        helpKey: "talkTime",
+      },
+      {
+        key: "avg",
+        label: "Avg call",
+        higherIsBetter: true,
+        getValue: (r) => r.avgDurationSec,
+        formatValue: (v) => formatDuration(v),
+        barTone: "amber",
+        helpKey: "avgCallLength",
+      },
+      {
+        key: "connect",
+        label: "Connect rate",
+        higherIsBetter: true,
+        getValue: (r) => r.connectRate,
+        formatValue: (v) => formatPercent(v, 0),
+        barTone: "emerald",
+        helpKey: "connectRate",
+      },
+      {
+        key: "missed",
+        label: "Missed",
+        higherIsBetter: false,
+        getValue: (r) => r.missed,
+        formatValue: (v) => v.toString(),
+        barTone: "rose",
+        helpKey: "missedCalls",
+      },
+    ],
   },
   {
-    key: "talk",
-    label: "Talk time",
-    higherIsBetter: true,
-    getValue: (r) => r.totalTalkSec,
-    formatValue: formatDuration,
-    barTone: "violet",
+    key: "teams",
+    title: "Microsoft Teams",
+    icon: CalendarClock,
+    accent: "text-sky-300",
+    metrics: [
+      {
+        key: "mtgCount",
+        label: "Online meetings",
+        higherIsBetter: true,
+        getValue: (r) => r.meetings?.count ?? 0,
+        formatValue: (v) => v.toString(),
+        barTone: "sky",
+        helpKey: "onlineMeetings",
+      },
+      {
+        key: "mtgMin",
+        label: "Time scheduled",
+        higherIsBetter: true,
+        getValue: (r) => r.meetings?.totalMinutes ?? 0,
+        formatValue: (v) => formatDuration(v * 60),
+        barTone: "sky",
+        helpKey: "meetingScheduled",
+      },
+    ],
   },
   {
-    key: "avg",
-    label: "Avg call",
-    higherIsBetter: true,
-    getValue: (r) => r.avgDurationSec,
-    formatValue: formatDuration,
-    barTone: "amber",
+    key: "outlook",
+    title: "Outlook / M365",
+    icon: Mail,
+    accent: "text-violet-300",
+    metrics: [
+      {
+        key: "mailSent",
+        label: "Emails sent",
+        higherIsBetter: true,
+        getValue: (r) => r.email?.sent ?? 0,
+        formatValue: (v) => v.toLocaleString(),
+        barTone: "violet",
+        helpKey: "emailsSent",
+      },
+      {
+        key: "mailRecv",
+        label: "Emails received",
+        higherIsBetter: true,
+        getValue: (r) => r.email?.received ?? 0,
+        formatValue: (v) => v.toLocaleString(),
+        barTone: "violet",
+        helpKey: "emailsReceived",
+      },
+    ],
   },
   {
-    key: "connect",
-    label: "Connect rate",
-    higherIsBetter: true,
-    getValue: (r) => r.connectRate,
-    formatValue: (v) => formatPercent(v, 0),
-    barTone: "emerald",
-  },
-  {
-    key: "missed",
-    label: "Missed",
-    higherIsBetter: false,
-    getValue: (r) => r.missed,
-    formatValue: (v) => v.toString(),
-    barTone: "rose",
+    key: "dynamics",
+    title: "Dynamics 365",
+    icon: Briefcase,
+    accent: "text-teal-300",
+    metrics: [
+      {
+        key: "dynCalls",
+        label: "Calls logged",
+        higherIsBetter: true,
+        getValue: (r) => r.dynamics?.activities.phonecall ?? 0,
+        formatValue: (v) => v.toString(),
+        barTone: "teal",
+        helpKey: "crmCallsLogged",
+      },
+      {
+        key: "dynEmails",
+        label: "Emails logged",
+        higherIsBetter: true,
+        getValue: (r) => r.dynamics?.activities.email ?? 0,
+        formatValue: (v) => v.toString(),
+        barTone: "teal",
+        helpKey: "crmEmailsLogged",
+      },
+      {
+        key: "dynAppts",
+        label: "Appointments",
+        higherIsBetter: true,
+        getValue: (r) => r.dynamics?.activities.appointment ?? 0,
+        formatValue: (v) => v.toString(),
+        barTone: "teal",
+        helpKey: "crmAppointments",
+      },
+      {
+        key: "dynTasks",
+        label: "Tasks",
+        higherIsBetter: true,
+        getValue: (r) => r.dynamics?.activities.task ?? 0,
+        formatValue: (v) => v.toString(),
+        barTone: "teal",
+        helpKey: "crmTasks",
+      },
+      {
+        key: "openPipeline",
+        label: "Open pipeline",
+        higherIsBetter: true,
+        getValue: (r) => r.dynamics?.opportunities.openValue ?? 0,
+        formatValue: (v, currency) => formatMoney(v, currency, { compact: true }),
+        barTone: "emerald",
+        helpKey: "openPipeline",
+      },
+    ],
   },
 ];
 
-const BAR_TONE: Record<MetricDef["barTone"], string> = {
+const ALL_METRICS: MetricDef[] = SECTIONS.flatMap((s) => s.metrics);
+
+const BAR_TONE: Record<BarTone, string> = {
   emerald: "bg-emerald-400/70",
   violet: "bg-violet-400/70",
   amber: "bg-amber-400/70",
   rose: "bg-rose-400/70",
+  sky: "bg-sky-400/70",
+  teal: "bg-teal-400/70",
 };
 
 function MetricRow({
@@ -89,11 +231,13 @@ function MetricRow({
   rep,
   max,
   isLeader,
+  currency,
 }: {
   metric: MetricDef;
   rep: RepStats;
   max: number;
   isLeader: boolean;
+  currency: string;
 }) {
   const value = metric.getValue(rep);
   const ratio =
@@ -101,19 +245,22 @@ function MetricRow({
       ? 0
       : metric.higherIsBetter
         ? value / max
-        : 1 - value / max; // for "missed" the leader has shortest bar pulled to longest
+        : 1 - value / max;
   const barWidth = Math.max(0, Math.min(100, ratio * 100));
   const dim = !metric.higherIsBetter && value === 0;
 
   return (
     <div className="space-y-1">
       <div className="flex items-baseline justify-between gap-2 text-xs">
-        <span className="text-muted-foreground">{metric.label}</span>
+        <span className="flex items-center gap-1 text-muted-foreground">
+          {metric.label}
+          {metric.helpKey && <MetricInfo metricKey={metric.helpKey} />}
+        </span>
         <span className="flex items-center gap-1 font-semibold tabular-nums text-foreground">
           {isLeader && (
             <Crown className="h-3 w-3 text-amber-300" aria-label="leader" />
           )}
-          {metric.formatValue(value)}
+          {metric.formatValue(value, currency)}
         </span>
       </div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/5">
@@ -132,7 +279,7 @@ function MetricRow({
 
 function findLeaderExtIds(reps: RepStats[]): Record<string, string | null> {
   const leaders: Record<string, string | null> = {};
-  for (const m of METRICS) {
+  for (const m of ALL_METRICS) {
     let bestRep: RepStats | null = null;
     let bestVal = m.higherIsBetter ? -Infinity : Infinity;
     for (const r of reps) {
@@ -143,7 +290,6 @@ function findLeaderExtIds(reps: RepStats[]): Record<string, string | null> {
         bestRep = r;
       }
     }
-    // Don't crown a leader if the metric is meaningless (everyone at 0)
     const allZero = reps.every((r) => m.getValue(r) === 0);
     leaders[m.key] = allZero ? null : (bestRep?.extId ?? null);
   }
@@ -151,14 +297,22 @@ function findLeaderExtIds(reps: RepStats[]): Record<string, string | null> {
 }
 
 export function RepComparison({ reps }: { reps: RepStats[] }) {
+  const currency = useCurrency();
   if (reps.length < 2) return null;
 
   const sorted = [...reps].sort((a, b) => totalCalls(b) - totalCalls(a));
   const maxes: Record<string, number> = {};
-  for (const m of METRICS) {
+  for (const m of ALL_METRICS) {
     maxes[m.key] = Math.max(...sorted.map((r) => m.getValue(r)), 0);
   }
   const leaders = findLeaderExtIds(sorted);
+
+  // Drop sections that no rep has data for (e.g., if Microsoft integration is
+  // disconnected, the whole Teams / Outlook / Dynamics blocks vanish rather
+  // than rendering as a wall of zeros).
+  const visibleSections = SECTIONS.filter((s) =>
+    s.metrics.some((m) => (maxes[m.key] ?? 0) > 0),
+  );
 
   return (
     <Card>
@@ -205,16 +359,38 @@ export function RepComparison({ reps }: { reps: RepStats[] }) {
                   </div>
                 </div>
               </div>
-              <div className="space-y-2.5">
-                {METRICS.map((m) => (
-                  <MetricRow
-                    key={m.key}
-                    metric={m}
-                    rep={rep}
-                    max={maxes[m.key]!}
-                    isLeader={leaders[m.key] === rep.extId}
-                  />
-                ))}
+              <div className="space-y-3">
+                {visibleSections.map((section) => {
+                  const Icon = section.icon;
+                  return (
+                    <div
+                      key={section.key}
+                      className="rounded-lg border border-white/5 bg-white/[0.015] p-2.5"
+                    >
+                      <div
+                        className={cn(
+                          "mb-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider",
+                          section.accent,
+                        )}
+                      >
+                        <Icon className="h-3 w-3" />
+                        {section.title}
+                      </div>
+                      <div className="space-y-2">
+                        {section.metrics.map((m) => (
+                          <MetricRow
+                            key={m.key}
+                            metric={m}
+                            rep={rep}
+                            max={maxes[m.key]!}
+                            isLeader={leaders[m.key] === rep.extId}
+                            currency={currency}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </motion.div>
           ))}

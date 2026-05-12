@@ -1,11 +1,37 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ArrowDownLeft, ArrowUpRight, Headphones, PhoneMissed, Radio } from "lucide-react";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Download,
+  Headphones,
+  PhoneMissed,
+  Radio,
+} from "lucide-react";
 import { formatClockTime, formatDuration, formatPhone, formatRelativeTime } from "@/lib/format";
 import { CallDetailModal } from "./CallDetailModal";
+import { downloadCsv, isoForFilename } from "@/lib/csv";
 import { cn } from "@/lib/utils";
 import type { CallItem } from "@/lib/types";
+
+function exportCallsCsv(calls: CallItem[]): void {
+  const rows = calls.map((c) => ({
+    "Start time": c.startTime,
+    Rep: c.repName,
+    Direction: c.direction,
+    "Counterparty name": c.contact?.name ?? c.counterpartyName,
+    "Counterparty number": c.counterpartyNumber,
+    "Parent account": c.contact?.parentName ?? "",
+    "Duration (sec)": c.durationSec,
+    Result: c.result,
+    Missed: c.missed ? "yes" : "no",
+    Connected: c.connected ? "yes" : "no",
+    Recording: c.hasRecording ? "yes" : "no",
+    "CRM match": c.contact?.type ?? "",
+  }));
+  downloadCsv(`calls-${isoForFilename()}.csv`, rows);
+}
 
 function rowIcon(item: CallItem) {
   if (item.direction === "Inbound" && item.durationSec === 0) {
@@ -54,6 +80,17 @@ export function LiveCallFeed({
         <Radio className="h-4 w-4 text-emerald-300" />
         <CardTitle>{title}</CardTitle>
         <span className="ml-auto text-xs text-muted-foreground">{subtitle}</span>
+        {calls.length > 0 && (
+          <button
+            type="button"
+            onClick={() => exportCallsCsv(calls)}
+            title="Download CSV"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
+          >
+            <Download className="h-3 w-3" />
+            CSV
+          </button>
+        )}
       </CardHeader>
       <CardContent className="flex-1 overflow-hidden p-0">
         {calls.length === 0 ? (

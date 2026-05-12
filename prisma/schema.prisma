@@ -147,6 +147,7 @@ model Organization {
   dynamicsOpportunities DynamicsOpportunity[]
   dynamicsContacts      DynamicsContact[]
   dynamicsAccounts      DynamicsAccount[]
+  dynamicsLeads         DynamicsLead[]
   dynamicsSystemUsers   DynamicsSystemUser[]
   phoneIndexEntries     PhoneIndex[]
   repMappings           RepMapping[]
@@ -425,12 +426,42 @@ model DynamicsContact {
   mobilePhone       String?      @map("mobile_phone")
   parentAccountId   String?      @map("parent_account_id")
   parentAccountName String?      @map("parent_account_name")
+  ownerSystemUserId String?      @map("owner_system_user_id")
+  ownerEmail        String?      @map("owner_email")
   modifiedOn        DateTime?    @map("modified_on")
   syncedAt          DateTime     @default(now()) @map("synced_at")
 
   @@unique([organizationId, dynamicsContactId])
   @@index([organizationId, fullName])
+  @@index([organizationId, ownerSystemUserId])
   @@map("dynamics_contact")
+}
+
+model DynamicsLead {
+  id                String       @id @default(cuid())
+  organizationId    String       @map("organization_id")
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  dynamicsLeadId    String       @map("dynamics_lead_id")
+  subject           String?
+  fullName          String?      @map("full_name")
+  firstName         String?      @map("first_name")
+  lastName          String?      @map("last_name")
+  companyName       String?      @map("company_name")
+  email             String?
+  telephone1        String?      @map("telephone1")
+  mobilePhone       String?      @map("mobile_phone")
+  stateCode         Int?         @map("state_code") // 0 = Open, 1 = Qualified, 2 = Disqualified
+  statusCode        Int?         @map("status_code")
+  ownerSystemUserId String?      @map("owner_system_user_id")
+  ownerEmail        String?      @map("owner_email")
+  createdOn         DateTime?    @map("created_on")
+  modifiedOn        DateTime?    @map("modified_on")
+  syncedAt          DateTime     @default(now()) @map("synced_at")
+
+  @@unique([organizationId, dynamicsLeadId])
+  @@index([organizationId, ownerSystemUserId])
+  @@index([organizationId, stateCode])
+  @@map("dynamics_lead")
 }
 
 model DynamicsAccount {
@@ -443,11 +474,14 @@ model DynamicsAccount {
   telephone2        String?      @map("telephone2")
   mainPhone         String?      @map("main_phone")
   primaryContactId  String?      @map("primary_contact_id")
+  ownerSystemUserId String?      @map("owner_system_user_id")
+  ownerEmail        String?      @map("owner_email")
   modifiedOn        DateTime?    @map("modified_on")
   syncedAt          DateTime     @default(now()) @map("synced_at")
 
   @@unique([organizationId, dynamicsAccountId])
   @@index([organizationId, name])
+  @@index([organizationId, ownerSystemUserId])
   @@map("dynamics_account")
 }
 

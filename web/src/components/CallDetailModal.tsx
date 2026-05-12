@@ -2,15 +2,32 @@ import { useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Activity,
   ArrowDownLeft,
   ArrowUpRight,
+  Briefcase,
+  Building2,
+  ExternalLink,
+  Headphones,
+  History,
   Loader2,
+  Mail,
   Phone,
   PhoneMissed,
+  TrendingUp,
+  User as UserIcon,
   X,
 } from "lucide-react";
-import { fetchCallDetail, recordingUrl, type CallDetail } from "@/lib/api";
+import {
+  fetchCallDetail,
+  recordingUrl,
+  type CallCrmDetail,
+  type CallDetail,
+  type RecentCallEntry,
+} from "@/lib/api";
+import { formatRelativeTime } from "@/lib/format";
 import { formatClockTime, formatDuration, formatPhone } from "@/lib/format";
+import { formatMoney, useCurrency } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 export function CallDetailModal({
@@ -43,6 +60,8 @@ function Inner({ callId, onClose }: { callId: string; onClose: () => void }) {
     retry: false,
   });
   const call = data?.call;
+  const crm = data?.crm ?? null;
+  const recentCalls = data?.recentCalls ?? [];
 
   return (
     <>
@@ -86,7 +105,7 @@ function Inner({ callId, onClose }: { callId: string; onClose: () => void }) {
                   : "This call detail isn't cached. It may be older than the current window."}
               </div>
             ) : (
-              <CallBody call={call} />
+              <CallBody call={call} crm={crm} recentCalls={recentCalls} />
             )}
           </div>
         </div>
@@ -95,7 +114,15 @@ function Inner({ callId, onClose }: { callId: string; onClose: () => void }) {
   );
 }
 
-function CallBody({ call }: { call: CallDetail }) {
+function CallBody({
+  call,
+  crm,
+  recentCalls,
+}: {
+  call: CallDetail;
+  crm: CallCrmDetail | null;
+  recentCalls: RecentCallEntry[];
+}) {
   const isMissed =
     call.direction === "Inbound" &&
     call.duration === 0 &&
@@ -162,6 +189,10 @@ function CallBody({ call }: { call: CallDetail }) {
         </div>
       </div>
 
+      {crm && <CrmPanel crm={crm} />}
+
+      {recentCalls.length > 0 && <RecentCallsPanel calls={recentCalls} />}
+
       {uniqueRecordings.length > 0 ? (
         <div className="space-y-2 rounded-xl border border-emerald-400/15 bg-emerald-500/[0.04] p-4">
           <div className="text-xs font-semibold text-emerald-200">
@@ -223,6 +254,172 @@ function CallBody({ call }: { call: CallDetail }) {
           {JSON.stringify(call, null, 2)}
         </pre>
       </details>
+    </div>
+  );
+}
+
+function CrmPanel({ crm }: { crm: CallCrmDetail }) {
+  const currency = useCurrency();
+  const Icon = crm.type === "account" ? Building2 : UserIcon;
+  return (
+    <div className="rounded-xl border border-sky-400/15 bg-sky-500/[0.04] p-4">
+      <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-200">
+        <Icon className="h-3 w-3" />
+        Linked CRM {crm.type === "account" ? "account" : "contact"}
+        <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium normal-case tracking-normal text-sky-200 ring-1 ring-sky-400/20">
+          Dynamics
+        </span>
+      </div>
+      <div className="flex items-start gap-3">
+        <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-300 ring-1 ring-sky-400/30">
+          <Icon className="h-5 w-5" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold text-foreground">
+            {crm.name ?? "Unnamed record"}
+          </div>
+          {crm.parentName && (
+            <div className="truncate text-xs text-muted-foreground">
+              <Building2 className="mr-1 inline h-3 w-3" />
+              {crm.parentName}
+            </div>
+          )}
+          {(crm.email || crm.phones.length > 0) && (
+            <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">
+              {crm.email && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-white/5 px-1.5 py-0.5 text-muted-foreground">
+                  <Mail className="h-3 w-3" />
+                  {crm.email}
+                </span>
+              )}
+              {crm.phones.slice(0, 3).map((p) => (
+                <span
+                  key={p}
+                  className="inline-flex items-center gap-1 rounded-md bg-white/5 px-1.5 py-0.5 text-muted-foreground"
+                >
+                  <Phone className="h-3 w-3" />
+                  {formatPhone(p)}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/5 pt-3 text-xs">
+        <Stat
+          icon={<Activity className="h-3 w-3 text-emerald-300" />}
+          label="Touches · 90d"
+          value={crm.recentActivities.toString()}
+        />
+        <Stat
+          icon={<Briefcase className="h-3 w-3 text-amber-300" />}
+          label="Open opps"
+          value={crm.openOpportunities.toString()}
+        />
+        <Stat
+          icon={<TrendingUp className="h-3 w-3 text-violet-300" />}
+          label="Open pipeline"
+          value={
+            crm.openPipelineValue > 0
+              ? formatMoney(crm.openPipelineValue, currency, { compact: true })
+              : "—"
+          }
+        />
+      </div>
+      {crm.dynamicsUrl && (
+        <a
+          href={crm.dynamicsUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-200 transition-colors hover:bg-sky-500/15"
+        >
+          <ExternalLink className="h-3 w-3" />
+          Open in Dynamics
+        </a>
+      )}
+    </div>
+  );
+}
+
+function RecentCallsPanel({ calls }: { calls: RecentCallEntry[] }) {
+  return (
+    <div className="rounded-xl border border-white/5 bg-white/[0.02] p-4">
+      <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <History className="h-3 w-3 text-amber-300" />
+        Recent calls with this number
+        <span className="rounded-md bg-white/5 px-1.5 py-0.5 text-[10px] font-medium normal-case tracking-normal text-muted-foreground">
+          last {calls.length}
+        </span>
+      </div>
+      <ul className="space-y-1">
+        {calls.map((c) => (
+          <li
+            key={c.id}
+            className="flex items-center justify-between gap-3 rounded-md bg-white/[0.02] px-2.5 py-1.5 text-xs"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                className={cn(
+                  "inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-[10px] ring-1",
+                  c.direction === "Outbound"
+                    ? "bg-emerald-500/15 text-emerald-300 ring-emerald-400/30"
+                    : c.durationSec === 0
+                      ? "bg-rose-500/15 text-rose-300 ring-rose-400/30"
+                      : "bg-violet-500/15 text-violet-300 ring-violet-400/30",
+                )}
+              >
+                {c.direction === "Outbound" ? (
+                  <ArrowUpRight className="h-3 w-3" />
+                ) : c.durationSec === 0 ? (
+                  <PhoneMissed className="h-3 w-3" />
+                ) : (
+                  <ArrowDownLeft className="h-3 w-3" />
+                )}
+              </span>
+              <span className="truncate text-foreground/85">
+                {c.repName ?? "—"}
+              </span>
+              {c.hasRecording && (
+                <span
+                  className="inline-flex h-4 w-4 flex-shrink-0 items-center justify-center rounded text-violet-300"
+                  title="Recording available"
+                >
+                  <Headphones className="h-3 w-3" />
+                </span>
+              )}
+            </div>
+            <div className="flex flex-shrink-0 items-center gap-2 text-muted-foreground">
+              <span>
+                {c.durationSec > 0
+                  ? `${Math.round(c.durationSec / 60)}m ${c.durationSec % 60}s`
+                  : c.result}
+              </span>
+              <span className="text-muted-foreground/50">·</span>
+              <span>{formatRelativeTime(c.startTime)}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Stat({
+  icon,
+  label,
+  value,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="rounded-md bg-white/[0.03] px-2 py-1.5">
+      <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+        {icon}
+        {label}
+      </div>
+      <div className="mt-0.5 font-semibold tabular-nums text-foreground">{value}</div>
     </div>
   );
 }

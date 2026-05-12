@@ -7,6 +7,8 @@ import { DirectionSplitChart } from "@/components/DirectionSplitChart";
 import { LiveCallFeed } from "@/components/LiveCallFeed";
 import { PerformanceDetails } from "@/components/PerformanceDetails";
 import { PipelinePanel } from "@/components/PipelinePanel";
+import { CoveragePanel } from "@/components/CoveragePanel";
+import { RepRoster } from "@/components/RepRoster";
 import { GroupsBar } from "@/components/GroupsBar";
 import { FocusView } from "@/components/FocusView";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -129,6 +131,10 @@ export function DashboardPage() {
               )}
             </div>
           </div>
+
+          <RepRoster reps={data.reps} />
+
+          <CoveragePanel range={range} />
 
           <LiveCallFeed
             calls={scoped.calls}

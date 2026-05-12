@@ -11,7 +11,13 @@ import { logger } from "./logger.js";
 import { helmetMiddleware, readLimiter, writeLimiter, authLimiter } from "./security.js";
 import { statsQuerySchema, groupDocSchema } from "./validation.js";
 import { getHealth, getStats, warmCacheFromDb } from "./cache.js";
-import { ensureFresh, startAllSchedulers, startScheduler, stopScheduler } from "./poller.js";
+import {
+  computeCustomRange,
+  ensureFresh,
+  startAllSchedulers,
+  startScheduler,
+  stopScheduler,
+} from "./poller.js";
 import { RcClient } from "./ringcentral.js";
 import { encryptJson } from "./crypto.js";
 import { prisma } from "./db.js";
@@ -26,6 +32,7 @@ import { teamRouter } from "./routes/team.js";
 import { orgRouter } from "./routes/org.js";
 import { microsoftRouter } from "./routes/microsoft.js";
 import { repMappingRouter } from "./routes/repMapping.js";
+import { coverageRouter } from "./routes/coverage.js";
 import { startAllMicrosoftSchedulers } from "./integrations/microsoft/poller.js";
 import { enrichWithMicrosoft } from "./integrations/microsoft/enrich.js";
 
@@ -298,23 +305,39 @@ app.use("/api/org", orgRouter);
 // ─── microsoft 365 + dynamics integration ────────────────────────────────────
 app.use("/api/integrations/microsoft", microsoftRouter);
 app.use("/api/rep-mapping", repMappingRouter);
+app.use("/api/coverage", coverageRouter);
 
 app.get("/api/stats", readLimiter, requireOrg, async (req, res, next) => {
   try {
-    const { range } = statsQuerySchema.parse(req.query);
+    const { range, start, end } = statsQuerySchema.parse(req.query);
     const orgId = req.orgId!;
+
+    // Custom range: bypass the cache and compute fresh from RC. Bigger window
+    // = slower request, but custom is interactive only (no background poll),
+    // so we accept the latency.
+    if (range === "custom") {
+      const stats = await computeCustomRange(
+        orgId,
+        new Date(start!),
+        new Date(end!),
+      );
+      if (!stats) {
+        res.status(503).json({ error: "warming_up", range });
+        return;
+      }
+      const enriched = await enrichWithMicrosoft(orgId, stats);
+      res.json({ ...enriched, cacheAgeMs: 0, stale: false });
+      return;
+    }
+
     await ensureFresh(orgId, range as never);
     const cached = getStats(orgId, range as never);
     if (!cached) {
-      // First-time visit, no persisted snapshot yet, AND the live fetch
-      // didn't land. Return 503 so the client shows its initial skeleton.
       res.status(503).json({ error: "warming_up", range });
       return;
     }
     const enriched = await enrichWithMicrosoft(orgId, cached.data);
     const ageMs = Date.now() - cached.updatedAt;
-    // Mark anything older than ~3× the expected poll cadence as stale so the
-    // UI can show a soft indicator (instead of wiping the dashboard).
     const isLive = range === "today" || range === "week";
     const staleAfterMs = isLive ? 3 * 60_000 : 20 * 60_000;
     res.json({

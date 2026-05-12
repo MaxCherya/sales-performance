@@ -10,6 +10,7 @@ import {
   syncDynamicsActivities,
   syncDynamicsOpportunities,
   syncDynamicsContactsAccountsAndRebuildIndex,
+  syncDynamicsLeads,
   recordSyncTimestamp,
   getLastSyncTimestamp,
 } from "./sync.js";
@@ -81,6 +82,7 @@ async function runSlowSync(orgId: string): Promise<void> {
     syncMicrosoftUsers(orgId, client),
     syncDynamicsSystemUsers(orgId, client),
     syncDynamicsContactsAccountsAndRebuildIndex(orgId, client),
+    syncDynamicsLeads(orgId, client),
   ]);
   for (const r of results) {
     if (r.status === "rejected") {

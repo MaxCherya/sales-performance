@@ -3,9 +3,27 @@ import { ALL_RANGES } from "./types.js";
 
 export const timeRangeSchema = z.enum(ALL_RANGES as [string, ...string[]]);
 
-export const statsQuerySchema = z.object({
-  range: timeRangeSchema.optional().default("today"),
-});
+export const statsQuerySchema = z
+  .object({
+    range: timeRangeSchema.optional().default("today"),
+    // For range=custom, the dashboard passes explicit ISO timestamps. Validated
+    // here so the route handler can trust them.
+    start: z.string().datetime().optional(),
+    end: z.string().datetime().optional(),
+  })
+  .refine(
+    (v) => v.range !== "custom" || (!!v.start && !!v.end),
+    { message: "start and end are required when range=custom" },
+  )
+  .refine(
+    (v) => {
+      if (!v.start || !v.end) return true;
+      const s = new Date(v.start).getTime();
+      const e = new Date(v.end).getTime();
+      return s < e;
+    },
+    { message: "start must be earlier than end" },
+  );
 
 const groupColorSchema = z.enum(["emerald", "violet", "amber", "sky", "rose", "teal"]);
 

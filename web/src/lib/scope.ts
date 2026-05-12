@@ -21,6 +21,10 @@ export function scopeStats(
   let mailSent = 0;
   let mailRecv = 0;
   let acts = 0;
+  let actsPhonecall = 0;
+  let actsEmail = 0;
+  let actsAppt = 0;
+  let actsTask = 0;
   let oppOpen = 0;
   let oppWon = 0;
   let oppLost = 0;
@@ -48,6 +52,10 @@ export function scopeStats(
       anyDyn = true;
       const a = r.dynamics.activities;
       acts += a.phonecall + a.email + a.appointment + a.task;
+      actsPhonecall += a.phonecall;
+      actsEmail += a.email;
+      actsAppt += a.appointment;
+      actsTask += a.task;
       const o = r.dynamics.opportunities;
       oppOpen += o.open;
       oppWon += o.won;
@@ -97,6 +105,12 @@ export function scopeStats(
       ...(anyDyn && {
         dynamics: {
           activities: acts,
+          activityBreakdown: {
+            phonecall: actsPhonecall,
+            email: actsEmail,
+            appointment: actsAppt,
+            task: actsTask,
+          },
           opportunitiesOpen: oppOpen,
           opportunitiesWon: oppWon,
           opportunitiesLost: oppLost,

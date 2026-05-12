@@ -27,8 +27,17 @@ async function jsonOrThrow<T>(res: Response): Promise<T> {
 
 const FETCH_DEFAULTS: RequestInit = { cache: "no-store", credentials: "include" };
 
-export async function fetchStats(range: TimeRange): Promise<AggregatedStats> {
-  const res = await fetch(`/api/stats?range=${range}`, FETCH_DEFAULTS);
+export async function fetchStats(
+  range: TimeRange,
+  customStart?: string | null,
+  customEnd?: string | null,
+): Promise<AggregatedStats> {
+  const params = new URLSearchParams({ range });
+  if (range === "custom" && customStart && customEnd) {
+    params.set("start", customStart);
+    params.set("end", customEnd);
+  }
+  const res = await fetch(`/api/stats?${params.toString()}`, FETCH_DEFAULTS);
   return jsonOrThrow<AggregatedStats>(res);
 }
 
@@ -127,6 +136,41 @@ export async function revokeInvitation(id: string): Promise<void> {
     method: "DELETE",
   });
   if (!res.ok) throw new Error(`API ${res.status}`);
+}
+
+export interface InvitationLookup {
+  id: string;
+  email: string;
+  role: "owner" | "admin" | "member";
+  status: "pending" | "accepted" | "canceled";
+  expiresAt: string;
+  organizationName: string;
+  inviter: { name: string; email: string } | null;
+}
+
+export async function fetchInvitationLookup(
+  id: string,
+): Promise<InvitationLookup> {
+  const res = await fetch(`/api/team/invitations/${id}/lookup`, FETCH_DEFAULTS);
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `API ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function acceptInvitation(
+  id: string,
+): Promise<{ ok: true; organizationId: string }> {
+  const res = await fetch(`/api/team/invitations/${id}/accept`, {
+    ...FETCH_DEFAULTS,
+    method: "POST",
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `API ${res.status}`);
+  }
+  return res.json();
 }
 
 export async function changeMemberRole(
@@ -233,7 +277,69 @@ export interface CallDetail {
   recording?: { id: string; type: string; contentUri?: string };
 }
 
-export async function fetchCallDetail(id: string): Promise<{ call: CallDetail }> {
+export interface CallCrmDetail {
+  type: "contact" | "account";
+  id: string;
+  name: string | null;
+  parentName: string | null;
+  email: string | null;
+  phones: string[];
+  recentActivities: number;
+  openOpportunities: number;
+  openPipelineValue: number;
+  dynamicsUrl: string | null;
+}
+
+export interface CoverageRep {
+  dynamicsSystemUserId: string;
+  name: string;
+  email: string | null;
+  bookSize: number;
+  touchedInWindow: number;
+  coverage: number;
+  untouchedAccounts: { id: string; name: string | null }[];
+}
+
+export interface CoverageReport {
+  range: string;
+  windowStart: string;
+  windowEnd: string;
+  reps: CoverageRep[];
+  team: { bookSize: number; touched: number; coverage: number };
+  note?: string;
+}
+
+export async function fetchCoverage(
+  range: TimeRange,
+  customStart?: string | null,
+  customEnd?: string | null,
+): Promise<CoverageReport> {
+  const params = new URLSearchParams({ range });
+  if (range === "custom" && customStart && customEnd) {
+    params.set("start", customStart);
+    params.set("end", customEnd);
+  }
+  const res = await fetch(`/api/coverage?${params.toString()}`, FETCH_DEFAULTS);
+  return jsonOrThrow(res);
+}
+
+export interface RecentCallEntry {
+  id: string;
+  startTime: string;
+  direction: "Inbound" | "Outbound";
+  durationSec: number;
+  repName: string | null;
+  result: string;
+  hasRecording: boolean;
+}
+
+export async function fetchCallDetail(
+  id: string,
+): Promise<{
+  call: CallDetail;
+  crm: CallCrmDetail | null;
+  recentCalls: RecentCallEntry[];
+}> {
   const res = await fetch(`/api/calls/${encodeURIComponent(id)}`, FETCH_DEFAULTS);
   return jsonOrThrow(res);
 }

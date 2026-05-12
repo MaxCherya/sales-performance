@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./layouts/AppLayout";
 import { AuthScreen } from "./components/AuthScreen";
+import { AcceptInvitationPage } from "./pages/AcceptInvitationPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { IntegrationsPage } from "./pages/IntegrationsPage";
 import { RepMappingPage } from "./pages/RepMappingPage";
@@ -16,6 +17,12 @@ export default function App() {
     <Routes>
       {/* Public TV display — no auth, scoped by token. */}
       <Route path="/tv/:token" element={<TvDisplayPage />} />
+
+      {/* Invitation acceptance — must be reachable while signed out. */}
+      <Route
+        path="/accept-invitation/:invitationId"
+        element={<AcceptInvitationPage />}
+      />
 
       {/* Everything else goes through the auth + tenant gate. */}
       <Route path="/*" element={<AuthGate />} />

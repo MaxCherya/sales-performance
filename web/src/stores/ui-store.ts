@@ -6,10 +6,14 @@ export type SortKey = "calls" | "talkTime" | "connectRate" | "missed";
 
 interface UiState {
   range: TimeRange;
+  // ISO timestamps used when range === "custom". Ignored otherwise.
+  customStart: string | null;
+  customEnd: string | null;
   sortBy: SortKey;
   selectedRepIds: Set<string>;
   activeGroupId: string | null;
   setRange: (r: TimeRange) => void;
+  setCustomRange: (startIso: string, endIso: string) => void;
   setSortBy: (s: SortKey) => void;
   toggleRep: (extId: string) => void;
   clearSelection: () => void;
@@ -20,10 +24,14 @@ interface UiState {
 
 export const useUiStore = create<UiState>((set, get) => ({
   range: "today",
+  customStart: null,
+  customEnd: null,
   sortBy: "calls",
   selectedRepIds: new Set<string>(),
   activeGroupId: null,
   setRange: (range) => set({ range }),
+  setCustomRange: (customStart, customEnd) =>
+    set({ range: "custom", customStart, customEnd }),
   setSortBy: (sortBy) => set({ sortBy }),
   toggleRep: (extId) =>
     set((state) => {

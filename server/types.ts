@@ -116,9 +116,22 @@ export type TimeRange =
   | "week"
   | "month"
   | "thisMonth"
-  | "lastMonth";
+  | "lastMonth"
+  | "custom";
 
 export const ALL_RANGES: TimeRange[] = [
+  "today",
+  "yesterday",
+  "week",
+  "month",
+  "thisMonth",
+  "lastMonth",
+  "custom",
+];
+
+/** Subset that the background poller actually pre-warms — "custom" is
+ *  computed on-demand, not cached, so it's excluded. */
+export const POLLABLE_RANGES: Exclude<TimeRange, "custom">[] = [
   "today",
   "yesterday",
   "week",
@@ -161,6 +174,12 @@ export interface AggregatedStats {
     email?: { sent: number; received: number };
     dynamics?: {
       activities: number;
+      activityBreakdown: {
+        phonecall: number;
+        email: number;
+        appointment: number;
+        task: number;
+      };
       opportunitiesOpen: number;
       opportunitiesWon: number;
       opportunitiesLost: number;

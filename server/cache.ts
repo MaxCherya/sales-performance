@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./db.js";
 import { logger } from "./logger.js";
 import type { AggregatedStats, HealthInfo, RcCallRecord, TimeRange } from "./types.js";
-import { ALL_RANGES } from "./types.js";
+import { POLLABLE_RANGES } from "./types.js";
 
 interface CacheEntry {
   data: AggregatedStats;
@@ -100,9 +100,11 @@ export async function warmCacheFromDb(): Promise<{ orgs: number; snapshots: numb
     });
     const orgs = new Set<string>();
     for (const r of rows) {
-      if (!ALL_RANGES.includes(r.range as TimeRange)) continue;
+      const range = r.range as TimeRange;
+      if (range === "custom") continue;
+      if (!POLLABLE_RANGES.includes(range)) continue;
       const cache = getOrInit(r.organizationId);
-      cache.ranges[r.range as TimeRange] = {
+      cache.ranges[range] = {
         data: r.data as unknown as AggregatedStats,
         updatedAt: r.updatedAt.getTime(),
       };
@@ -118,6 +120,33 @@ export async function warmCacheFromDb(): Promise<{ orgs: number; snapshots: numb
 
 export function getRawCall(orgId: string, callId: string): RcCallRecord | null {
   return state.byOrg.get(orgId)?.rawCalls.get(callId) ?? null;
+}
+
+/** Iterate every raw call we've cached for this org. Used to build a
+ *  contact's call timeline without spinning up another fetch against RC. */
+export function getOrgRawCalls(orgId: string): RcCallRecord[] {
+  const cache = state.byOrg.get(orgId);
+  if (!cache) return [];
+  return Array.from(cache.rawCalls.values());
+}
+
+/**
+ * Pour raw records into the per-org call cache without writing a snapshot.
+ * Used by the custom-range endpoint so clicking a call in a custom-range
+ * feed can still open the detail modal — without polluting stats_snapshot
+ * with ad-hoc query results.
+ */
+export function cacheRawCalls(orgId: string, records: RcCallRecord[]): void {
+  if (records.length === 0) return;
+  const cache = getOrInit(orgId);
+  for (const rec of records) cache.rawCalls.set(rec.id, rec);
+  if (cache.rawCalls.size > MAX_RAW_CALLS_PER_ORG) {
+    const sorted = Array.from(cache.rawCalls.values()).sort((a, b) =>
+      a.startTime.localeCompare(b.startTime),
+    );
+    const drop = sorted.slice(0, cache.rawCalls.size - MAX_RAW_CALLS_PER_ORG);
+    for (const r of drop) cache.rawCalls.delete(r.id);
+  }
 }
 
 export function getStats(orgId: string, range: TimeRange): CacheEntry | null {
@@ -143,7 +172,7 @@ export function getHealth(orgId: string | null): HealthInfo {
   const now = Date.now();
   const cacheAgeMs: Partial<Record<TimeRange, number | null>> = {};
   const cache = orgId ? state.byOrg.get(orgId) : null;
-  for (const r of ALL_RANGES) {
+  for (const r of POLLABLE_RANGES) {
     const entry = cache?.ranges[r];
     cacheAgeMs[r] = entry ? now - entry.updatedAt : null;
   }

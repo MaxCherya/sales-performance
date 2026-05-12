@@ -1,9 +1,12 @@
 import { Router } from "express";
 import { z } from "zod";
+import { fromNodeHeaders } from "better-auth/node";
+import { auth } from "../auth.js";
 import { prisma } from "../db.js";
 import { auditFromReq } from "../audit.js";
+import { logger } from "../logger.js";
 import { readLimiter, writeLimiter } from "../security.js";
-import { requireOrg } from "../tenant.js";
+import { requireAuth, requireOrg } from "../tenant.js";
 
 export const teamRouter: Router = Router();
 
@@ -239,6 +242,160 @@ teamRouter.delete(
         targetId: inv.id,
       });
       res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// Public lookup — returns the metadata the accept page needs to render
+// ("you're invited to <org> as <role>") without requiring auth, so a
+// not-yet-signed-up recipient can see the context before they create an
+// account. The invitation id is a cuid and acts as the bearer token.
+teamRouter.get(
+  "/invitations/:id/lookup",
+  readLimiter,
+  async (req, res, next) => {
+    try {
+      const invitationId = String(req.params.id);
+      const inv = await prisma.invitation.findUnique({
+        where: { id: invitationId },
+        select: {
+          id: true,
+          email: true,
+          role: true,
+          status: true,
+          expiresAt: true,
+          organization: { select: { name: true } },
+          inviter: { select: { name: true, email: true } },
+        },
+      });
+      if (!inv) {
+        res.status(404).json({ error: "not_found" });
+        return;
+      }
+      res.json({
+        id: inv.id,
+        email: inv.email,
+        role: inv.role,
+        status: inv.status,
+        expiresAt: inv.expiresAt,
+        organizationName: inv.organization.name,
+        inviter: inv.inviter,
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+teamRouter.post(
+  "/invitations/:id/accept",
+  writeLimiter,
+  requireAuth,
+  async (req, res, next) => {
+    try {
+      const invitationId = String(req.params.id);
+      const inv = await prisma.invitation.findUnique({
+        where: { id: invitationId },
+      });
+      if (!inv) {
+        res.status(404).json({ error: "not_found" });
+        return;
+      }
+      if (inv.status !== "pending") {
+        res
+          .status(409)
+          .json({ error: "invitation_not_pending", status: inv.status });
+        return;
+      }
+      if (inv.expiresAt.getTime() < Date.now()) {
+        res.status(410).json({ error: "expired" });
+        return;
+      }
+      if (
+        inv.email.toLowerCase() !== (req.userEmail ?? "").toLowerCase()
+      ) {
+        res
+          .status(403)
+          .json({ error: "email_mismatch", invitedEmail: inv.email });
+        return;
+      }
+
+      const existingMember = await prisma.member.findUnique({
+        where: {
+          organizationId_userId: {
+            organizationId: inv.organizationId,
+            userId: req.userId!,
+          },
+        },
+      });
+      if (!existingMember) {
+        await prisma.member.create({
+          data: {
+            organizationId: inv.organizationId,
+            userId: req.userId!,
+            role: inv.role,
+          },
+        });
+      }
+
+      await prisma.invitation.update({
+        where: { id: inv.id },
+        data: { status: "accepted" },
+      });
+
+      // If the user only landed in this app via the auto-created "<Name>'s
+      // Workspace" stub (better-auth's signup hook makes one when no other org
+      // claim applies), prune it so the dashboard doesn't show two orgs.
+      const otherMemberships = await prisma.member.findMany({
+        where: {
+          userId: req.userId!,
+          NOT: { organizationId: inv.organizationId },
+        },
+        include: {
+          organization: {
+            include: {
+              _count: { select: { members: true, invitations: true } },
+            },
+          },
+        },
+      });
+      for (const m of otherMemberships) {
+        if (
+          m.role === "owner" &&
+          m.organization._count.members === 1 &&
+          m.organization._count.invitations === 0
+        ) {
+          await prisma.organization.delete({
+            where: { id: m.organizationId },
+          });
+        }
+      }
+
+      // Switch the user's active org so the next /api/me + /api/stats
+      // requests resolve to the newly-joined org instead of falling back
+      // to whatever createdAt-ordered membership the session has.
+      try {
+        await auth.api.setActiveOrganization({
+          headers: fromNodeHeaders(req.headers),
+          body: { organizationId: inv.organizationId },
+        });
+      } catch (err) {
+        logger.warn({ err }, "set_active_org_after_accept_failed");
+      }
+
+      await auditFromReq(req, {
+        action: "invitation.accepted",
+        targetType: "invitation",
+        targetId: inv.id,
+        metadata: {
+          organizationId: inv.organizationId,
+          role: inv.role,
+        },
+      });
+
+      res.json({ ok: true, organizationId: inv.organizationId });
     } catch (err) {
       next(err);
     }

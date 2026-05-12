@@ -5,13 +5,14 @@ import { toE164 } from "./phoneMatch.js";
 import {
   listEnabledUsers,
   listMeetingsForUser,
-  getEmailActivityCounts,
+  getEmailActivityForDate,
 } from "./graph.js";
 import {
   listActivities,
   listOpportunities,
   listContacts,
   listAccounts,
+  listLeads,
   listSystemUsers,
 } from "./dynamics.js";
 import type { MicrosoftClient } from "./auth.js";
@@ -98,7 +99,9 @@ export async function syncMeetings(
 ): Promise<{ upserted: number; users: number }> {
   const result = await withLock(lockKey(orgId, "ms-meetings"), async () => {
     const now = Date.now();
-    const lookbackMs = (options.lookbackHours ?? 7 * 24) * 60 * 60_000;
+    // 45 days covers the "lastMonth" range (up to 42 days back) with a small
+    // margin; 7 days was leaving lastMonth / last-30 reports completely empty.
+    const lookbackMs = (options.lookbackHours ?? 45 * 24) * 60 * 60_000;
     const lookaheadMs = (options.lookaheadHours ?? 24) * 60 * 60_000;
     const windowStart = new Date(now - lookbackMs);
     const windowEnd = new Date(now + lookaheadMs);
@@ -174,50 +177,68 @@ export async function syncEmailCounts(
   client: MicrosoftClient,
 ): Promise<{ upserted: number }> {
   const result = await withLock(lockKey(orgId, "ms-email"), async () => {
-    let rows;
-    try {
-      rows = await getEmailActivityCounts(client, "D7");
-    } catch (err) {
-      logger.warn({ err, orgId }, "ms_email_report_failed");
-      return { upserted: 0 };
+    // Microsoft Graph's `getEmailActivityUserDetail(date=YYYY-MM-DD)` returns
+    // true per-user-per-day counts (vs `period=` which only gives a rolling
+    // aggregate). We loop the last 28 days — Microsoft caps the date param at
+    // ~30 days, today isn't published yet, so 28 is the safe window. With ~40
+    // users this is well under Graph's throttle ceiling.
+    const days: string[] = [];
+    const now = new Date();
+    for (let i = 1; i <= 28; i++) {
+      const d = new Date(now);
+      d.setUTCDate(d.getUTCDate() - i);
+      days.push(d.toISOString().slice(0, 10));
     }
-    if (rows.length === 0) return { upserted: 0 };
 
+    let totalRows = 0;
     let upserted = 0;
-    for (const r of rows) {
-      if (!r.date) continue;
-      const date = new Date(r.date + "T00:00:00Z");
-      if (Number.isNaN(date.getTime())) continue;
+    let failures = 0;
+    for (const day of days) {
+      let rows;
       try {
-        await prisma.microsoftEmailDaily.upsert({
-          where: {
-            organizationId_userUpn_date: {
+        rows = await getEmailActivityForDate(client, day);
+      } catch (err) {
+        failures += 1;
+        logger.warn({ err, orgId, day }, "ms_email_day_fetch_failed");
+        continue;
+      }
+      totalRows += rows.length;
+      const date = new Date(day + "T00:00:00Z");
+      for (const r of rows) {
+        try {
+          await prisma.microsoftEmailDaily.upsert({
+            where: {
+              organizationId_userUpn_date: {
+                organizationId: orgId,
+                userUpn: r.upn,
+                date,
+              },
+            },
+            create: {
               organizationId: orgId,
               userUpn: r.upn,
               date,
+              sentCount: r.sent,
+              receivedCount: r.received,
+              source: "reports",
             },
-          },
-          create: {
-            organizationId: orgId,
-            userUpn: r.upn,
-            date,
-            sentCount: r.sent,
-            receivedCount: r.received,
-            source: "reports",
-          },
-          update: {
-            sentCount: r.sent,
-            receivedCount: r.received,
-            source: "reports",
-            syncedAt: new Date(),
-          },
-        });
-        upserted += 1;
-      } catch (err) {
-        logger.warn({ err, orgId, upn: r.upn }, "ms_email_upsert_failed");
+            update: {
+              sentCount: r.sent,
+              receivedCount: r.received,
+              source: "reports",
+              syncedAt: new Date(),
+            },
+          });
+          upserted += 1;
+        } catch (err) {
+          logger.warn({ err, orgId, upn: r.upn, day }, "ms_email_upsert_failed");
+        }
       }
     }
-    logger.info({ orgId, rows: rows.length, upserted }, "ms_email_synced");
+    logger.info(
+      { orgId, days: days.length, rows: totalRows, upserted, failures },
+      "ms_email_synced",
+    );
     return { upserted };
   });
   return result ?? { upserted: 0 };
@@ -435,6 +456,7 @@ export async function syncDynamicsContactsAccountsAndRebuildIndex(
               telephone2: a.telephone2,
               mainPhone: a.telephone3,
               primaryContactId: a._primarycontactid_value,
+              ownerSystemUserId: a._ownerid_value,
               modifiedOn: a.modifiedon ? new Date(a.modifiedon) : null,
             },
             update: {
@@ -443,6 +465,7 @@ export async function syncDynamicsContactsAccountsAndRebuildIndex(
               telephone2: a.telephone2,
               mainPhone: a.telephone3,
               primaryContactId: a._primarycontactid_value,
+              ownerSystemUserId: a._ownerid_value,
               modifiedOn: a.modifiedon ? new Date(a.modifiedon) : null,
               syncedAt: new Date(),
             },
@@ -476,6 +499,7 @@ export async function syncDynamicsContactsAccountsAndRebuildIndex(
               mobilePhone: c.mobilephone,
               parentAccountId: c._parentcustomerid_value,
               parentAccountName: parentName,
+              ownerSystemUserId: c._ownerid_value,
               modifiedOn: c.modifiedon ? new Date(c.modifiedon) : null,
             },
             update: {
@@ -488,6 +512,7 @@ export async function syncDynamicsContactsAccountsAndRebuildIndex(
               mobilePhone: c.mobilephone,
               parentAccountId: c._parentcustomerid_value,
               parentAccountName: parentName,
+              ownerSystemUserId: c._ownerid_value,
               modifiedOn: c.modifiedon ? new Date(c.modifiedon) : null,
               syncedAt: new Date(),
             },
@@ -551,6 +576,68 @@ export async function syncDynamicsContactsAccountsAndRebuildIndex(
     },
   );
   return result ?? { contacts: 0, accounts: 0, indexEntries: 0 };
+}
+
+// ─── leads ───────────────────────────────────────────────────────────────────
+
+export async function syncDynamicsLeads(
+  orgId: string,
+  client: MicrosoftClient,
+): Promise<{ upserted: number }> {
+  const result = await withLock(lockKey(orgId, "dyn-leads"), async () => {
+    const leads = await listLeads(client);
+    let upserted = 0;
+    for (const l of leads) {
+      try {
+        await prisma.dynamicsLead.upsert({
+          where: {
+            organizationId_dynamicsLeadId: {
+              organizationId: orgId,
+              dynamicsLeadId: l.leadid,
+            },
+          },
+          create: {
+            organizationId: orgId,
+            dynamicsLeadId: l.leadid,
+            subject: l.subject,
+            fullName: l.fullname,
+            firstName: l.firstname,
+            lastName: l.lastname,
+            companyName: l.companyname,
+            email: l.emailaddress1,
+            telephone1: l.telephone1,
+            mobilePhone: l.mobilephone,
+            stateCode: l.statecode,
+            statusCode: l.statuscode,
+            ownerSystemUserId: l._ownerid_value,
+            createdOn: l.createdon ? new Date(l.createdon) : null,
+            modifiedOn: l.modifiedon ? new Date(l.modifiedon) : null,
+          },
+          update: {
+            subject: l.subject,
+            fullName: l.fullname,
+            firstName: l.firstname,
+            lastName: l.lastname,
+            companyName: l.companyname,
+            email: l.emailaddress1,
+            telephone1: l.telephone1,
+            mobilePhone: l.mobilephone,
+            stateCode: l.statecode,
+            statusCode: l.statuscode,
+            ownerSystemUserId: l._ownerid_value,
+            modifiedOn: l.modifiedon ? new Date(l.modifiedon) : null,
+            syncedAt: new Date(),
+          },
+        });
+        upserted += 1;
+      } catch (err) {
+        logger.warn({ err, leadid: l.leadid }, "dyn_lead_upsert_failed");
+      }
+    }
+    logger.info({ orgId, count: upserted }, "dyn_leads_synced");
+    return { upserted };
+  });
+  return result ?? { upserted: 0 };
 }
 
 // ─── timestamp tracking ──────────────────────────────────────────────────────

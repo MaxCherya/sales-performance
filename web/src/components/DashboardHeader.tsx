@@ -1,15 +1,27 @@
 import { ConnectionStatus } from "./ConnectionStatus";
+import { CustomRangePicker } from "./CustomRangePicker";
 import { useUiStore } from "@/stores/ui-store";
-import { Calendar, ChevronDown } from "lucide-react";
+import { Calendar, CalendarRange, ChevronDown } from "lucide-react";
 import { RANGE_LABELS, RANGE_ORDER, type TimeRange } from "@/lib/types";
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { cn } from "@/lib/utils";
 
+function formatCustomLabel(startIso: string | null, endIso: string | null): string {
+  if (!startIso || !endIso) return RANGE_LABELS.custom;
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return `${fmt(startIso)} → ${fmt(endIso)}`;
+}
+
 function RangePicker() {
   const range = useUiStore((s) => s.range);
+  const customStart = useUiStore((s) => s.customStart);
+  const customEnd = useUiStore((s) => s.customEnd);
   const setRange = useUiStore((s) => s.setRange);
+  const setCustomRange = useUiStore((s) => s.setCustomRange);
   const [open, setOpen] = useState(false);
+  const [customOpen, setCustomOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -21,60 +33,103 @@ function RangePicker() {
     return () => document.removeEventListener("mousedown", onDoc);
   }, [open]);
 
+  const label =
+    range === "custom" ? formatCustomLabel(customStart, customEnd) : RANGE_LABELS[range];
+
   return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-card/60 px-3 py-1.5 text-sm font-medium text-foreground/90 backdrop-blur-sm transition-colors hover:bg-white/5"
-      >
-        <Calendar className="h-4 w-4 text-muted-foreground" />
-        {RANGE_LABELS[range]}
-        <ChevronDown
-          className={cn(
-            "h-4 w-4 text-muted-foreground transition-transform",
-            open && "rotate-180",
+    <>
+      <div ref={ref} className="relative">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-card/60 px-3 py-1.5 text-sm font-medium text-foreground/90 backdrop-blur-sm transition-colors hover:bg-white/5"
+        >
+          <Calendar className="h-4 w-4 text-muted-foreground" />
+          {label}
+          <ChevronDown
+            className={cn(
+              "h-4 w-4 text-muted-foreground transition-transform",
+              open && "rotate-180",
+            )}
+          />
+        </button>
+        <AnimatePresence>
+          {open && (
+            <motion.ul
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.12 }}
+              className="absolute right-0 z-30 mt-2 min-w-[200px] overflow-hidden rounded-xl border border-white/10 bg-card/95 p-1 text-sm shadow-2xl backdrop-blur-xl"
+            >
+              {RANGE_ORDER.map((r) => {
+                const selected = r === range;
+                return (
+                  <li key={r}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRange(r as TimeRange);
+                        setOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left transition-colors",
+                        selected
+                          ? "bg-emerald-500/15 text-emerald-200"
+                          : "text-foreground/85 hover:bg-white/5",
+                      )}
+                    >
+                      <span>{RANGE_LABELS[r]}</span>
+                      {selected && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+              <li className="my-1 border-t border-white/5" />
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    setCustomOpen(true);
+                  }}
+                  className={cn(
+                    "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left transition-colors",
+                    range === "custom"
+                      ? "bg-emerald-500/15 text-emerald-200"
+                      : "text-foreground/85 hover:bg-white/5",
+                  )}
+                >
+                  <span className="flex items-center gap-2">
+                    <CalendarRange className="h-3.5 w-3.5 text-emerald-300" />
+                    Custom range…
+                  </span>
+                  {range === "custom" && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  )}
+                </button>
+              </li>
+            </motion.ul>
           )}
-        />
-      </button>
-      <AnimatePresence>
-        {open && (
-          <motion.ul
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.12 }}
-            className="absolute right-0 z-30 mt-2 min-w-[180px] overflow-hidden rounded-xl border border-white/10 bg-card/95 p-1 text-sm shadow-2xl backdrop-blur-xl"
-          >
-            {RANGE_ORDER.map((r) => {
-              const selected = r === range;
-              return (
-                <li key={r}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRange(r as TimeRange);
-                      setOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left transition-colors",
-                      selected
-                        ? "bg-emerald-500/15 text-emerald-200"
-                        : "text-foreground/85 hover:bg-white/5",
-                    )}
-                  >
-                    <span>{RANGE_LABELS[r]}</span>
-                    {selected && (
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-          </motion.ul>
-        )}
-      </AnimatePresence>
-    </div>
+        </AnimatePresence>
+      </div>
+
+      <CustomRangePicker
+        open={customOpen}
+        onClose={() => setCustomOpen(false)}
+        initialRange={
+          customStart && customEnd
+            ? { from: new Date(customStart), to: new Date(customEnd) }
+            : null
+        }
+        onApply={(start, end) => {
+          setCustomRange(start.toISOString(), end.toISOString());
+          setCustomOpen(false);
+        }}
+      />
+    </>
   );
 }
 

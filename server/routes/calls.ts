@@ -1,7 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
-import { getRawCall } from "../cache.js";
+import { getOrgRawCalls, getRawCall } from "../cache.js";
 import { getOrgRcClient } from "../poller.js";
+import { lookupByPhone, toE164 } from "../integrations/microsoft/phoneMatch.js";
+import { getOrgMicrosoftClient } from "../integrations/microsoft/poller.js";
+import { prisma } from "../db.js";
 import { logger } from "../logger.js";
 import { readLimiter } from "../security.js";
 import { requireOrg } from "../tenant.js";
@@ -38,7 +41,7 @@ export const callsRouter: Router = Router();
 const callIdSchema = z.string().min(1).max(80).regex(/^[\w.-]+$/);
 const recordingIdSchema = z.string().min(1).max(80).regex(/^[\w.-]+$/);
 
-// Full call detail (cached raw record).
+// Full call detail (cached raw record + CRM contact match + recent activity).
 callsRouter.get("/:id", readLimiter, requireOrg, async (req, res, next) => {
   try {
     const id = callIdSchema.parse(req.params.id);
@@ -47,7 +50,174 @@ callsRouter.get("/:id", readLimiter, requireOrg, async (req, res, next) => {
       res.status(404).json({ error: "not_found" });
       return;
     }
-    res.json({ call: record });
+
+    // Best-effort CRM enrichment: find the counterparty's number, look it up
+    // in PhoneIndex, then pull a short activity history so the modal can show
+    // "Acme Corp · 3 calls this week, 1 email" instead of just a raw record.
+    const counterpartyNumber =
+      record.direction === "Outbound"
+        ? record.to?.phoneNumber
+        : record.from?.phoneNumber;
+    const contact = await lookupByPhone(req.orgId!, counterpartyNumber);
+
+    let crm: {
+      type: "contact" | "account";
+      id: string;
+      name: string | null;
+      parentName: string | null;
+      email: string | null;
+      phones: string[];
+      // Quick activity rollup for THIS contact/account in the last 90d.
+      recentActivities: number;
+      openOpportunities: number;
+      openPipelineValue: number;
+      dynamicsUrl: string | null;
+    } | null = null;
+
+    if (contact) {
+      // Pull a few related signals so the modal isn't just "matched, here's the
+      // name". These are tiny single-row queries; the modal already paid for
+      // its own roundtrip so this latency is negligible.
+      const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60_000);
+      let email: string | null = null;
+      let phones: string[] = [];
+      let openOpps: { _count: number; _sum: { estimatedValue: number | null } } = {
+        _count: 0,
+        _sum: { estimatedValue: null },
+      };
+      let acts = 0;
+
+      if (contact.recordType === "contact") {
+        const c = await prisma.dynamicsContact.findUnique({
+          where: {
+            organizationId_dynamicsContactId: {
+              organizationId: req.orgId!,
+              dynamicsContactId: contact.recordId,
+            },
+          },
+          select: {
+            email: true,
+            telephone1: true,
+            telephone2: true,
+            mobilePhone: true,
+          },
+        });
+        email = c?.email ?? null;
+        phones = [c?.telephone1, c?.telephone2, c?.mobilePhone].filter(
+          (p): p is string => !!p,
+        );
+      } else {
+        const a = await prisma.dynamicsAccount.findUnique({
+          where: {
+            organizationId_dynamicsAccountId: {
+              organizationId: req.orgId!,
+              dynamicsAccountId: contact.recordId,
+            },
+          },
+          select: { telephone1: true, telephone2: true, mainPhone: true },
+        });
+        phones = [a?.telephone1, a?.telephone2, a?.mainPhone].filter(
+          (p): p is string => !!p,
+        );
+        // Open opportunities count + value belong to the ACCOUNT, not contacts.
+        const oppAgg = await prisma.dynamicsOpportunity.aggregate({
+          where: {
+            organizationId: req.orgId!,
+            customerId: contact.recordId,
+            stateCode: 0,
+          },
+          _count: true,
+          _sum: { estimatedValue: true },
+        });
+        openOpps = { _count: oppAgg._count, _sum: oppAgg._sum };
+      }
+
+      // Activity count in the last 90 days for this contact/account.
+      const actCount = await prisma.dynamicsActivity.count({
+        where: {
+          organizationId: req.orgId!,
+          regardingObjectId: contact.recordId,
+          OR: [
+            { scheduledStart: { gte: ninetyDaysAgo } },
+            {
+              AND: [
+                { scheduledStart: null },
+                { modifiedOn: { gte: ninetyDaysAgo } },
+              ],
+            },
+          ],
+        },
+      });
+      acts = actCount;
+
+      // Deep link into Dynamics — needs the org's Dynamics base URL.
+      let dynamicsBaseUrl: string | null = null;
+      try {
+        const msClient = await getOrgMicrosoftClient(req.orgId!);
+        dynamicsBaseUrl = msClient?.dynamicsBaseUrl ?? null;
+      } catch {
+        /* fall through with null */
+      }
+      const dynamicsUrl = dynamicsBaseUrl
+        ? `${dynamicsBaseUrl}/main.aspx?etn=${contact.recordType}&pagetype=entityrecord&id=${contact.recordId}`
+        : null;
+
+      crm = {
+        type: contact.recordType,
+        id: contact.recordId,
+        name: contact.recordName,
+        parentName: contact.parentName,
+        email,
+        phones,
+        recentActivities: acts,
+        openOpportunities: openOpps._count,
+        openPipelineValue: openOpps._sum.estimatedValue ?? 0,
+        dynamicsUrl,
+      };
+    }
+
+    // Recent call timeline for this counterparty — scan the in-memory cache for
+    // up to 5 prior calls with the same E.164 number (excluding the current
+    // call). Cheap because the cache caps at a few thousand records per org.
+    const e164 = toE164(counterpartyNumber);
+    let recentCalls: Array<{
+      id: string;
+      startTime: string;
+      direction: "Inbound" | "Outbound";
+      durationSec: number;
+      repName: string | null;
+      result: string;
+      hasRecording: boolean;
+    }> = [];
+    if (e164) {
+      const all = getOrgRawCalls(req.orgId!);
+      const matches = all.filter((r) => {
+        if (r.id === record.id) return false;
+        const num =
+          r.direction === "Outbound" ? r.to?.phoneNumber : r.from?.phoneNumber;
+        return num && toE164(num) === e164;
+      });
+      matches.sort((a, b) => b.startTime.localeCompare(a.startTime));
+      recentCalls = matches.slice(0, 5).map((r) => {
+        const repName =
+          r.direction === "Outbound"
+            ? r.from?.name ?? null
+            : r.to?.name ?? null;
+        return {
+          id: r.id,
+          startTime: r.startTime,
+          direction: r.direction,
+          durationSec: r.duration ?? 0,
+          repName,
+          result: r.result,
+          hasRecording:
+            !!r.recording?.id ||
+            (r.legs?.some((l) => !!l.recording?.id) ?? false),
+        };
+      });
+    }
+
+    res.json({ call: record, crm, recentCalls });
   } catch (err) {
     next(err);
   }

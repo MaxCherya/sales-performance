@@ -97,5 +97,10 @@ export function rangeWindow(range: TimeRange, now: Date = new Date()): RangeWind
         freshMs: 60 * 60_000,
       };
     }
+
+    case "custom":
+      // Custom windows are caller-supplied; this function shouldn't be invoked
+      // for them. The /api/stats route branches to computeCustomRange instead.
+      throw new Error("rangeWindow() called with range=custom — use computeCustomRange()");
   }
 }

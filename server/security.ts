@@ -1,37 +1,41 @@
 import helmet from "helmet";
 import rateLimit, { type Options as RateLimitOptions } from "express-rate-limit";
 import type { RequestHandler } from "express";
+import { env } from "./env.js";
 
-/**
- * Helmet baseline. CSP is intentionally conservative; tighten further once
- * the auth UI lands and we know which third-party origins (Stripe, etc.) are needed.
- */
+const isProd = env.NODE_ENV === "production";
+
+// In dev mode (incl. plain-HTTP LAN testing) we must NOT emit
+// `upgrade-insecure-requests` or HSTS — both force the browser to switch
+// subresource fetches (and future visits) to HTTPS, which a plain-HTTP server
+// can't satisfy, producing ERR_SSL_PROTOCOL_ERROR and a black page.
+const cspDirectives: Record<string, string[] | null> = {
+  "default-src": ["'self'"],
+  "script-src": ["'self'"],
+  "style-src": ["'self'", "'unsafe-inline'"],
+  "img-src": ["'self'", "data:", "blob:"],
+  "font-src": ["'self'", "data:"],
+  "connect-src": ["'self'"],
+  "frame-ancestors": ["'none'"],
+  "object-src": ["'none'"],
+  "base-uri": ["'self'"],
+  "form-action": ["'self'"],
+  // In dev, explicitly null-out helmet's default to keep plain-HTTP LAN
+  // testing working (the default directive forces subresource HTTPS).
+  "upgrade-insecure-requests": isProd ? [] : null,
+};
+
 export const helmetMiddleware: RequestHandler = helmet({
   contentSecurityPolicy: {
     useDefaults: true,
-    directives: {
-      "default-src": ["'self'"],
-      "script-src": ["'self'"],
-      // Tailwind v4 uses inline <style> for dev HMR; allow inline only for styles.
-      "style-src": ["'self'", "'unsafe-inline'"],
-      "img-src": ["'self'", "data:", "blob:"],
-      "font-src": ["'self'", "data:"],
-      "connect-src": ["'self'"],
-      "frame-ancestors": ["'none'"],
-      "object-src": ["'none'"],
-      "base-uri": ["'self'"],
-      "form-action": ["'self'"],
-      "upgrade-insecure-requests": [],
-    },
+    directives: cspDirectives,
   },
   crossOriginEmbedderPolicy: false,
   crossOriginResourcePolicy: { policy: "same-origin" },
   referrerPolicy: { policy: "no-referrer" },
-  hsts: {
-    maxAge: 63072000, // 2y
-    includeSubDomains: true,
-    preload: true,
-  },
+  hsts: isProd
+    ? { maxAge: 63072000, includeSubDomains: true, preload: true }
+    : false,
 });
 
 function makeLimiter(opts: Partial<RateLimitOptions>): RequestHandler {

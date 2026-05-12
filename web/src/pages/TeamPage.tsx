@@ -259,6 +259,7 @@ function InvitationRow({
   canEdit: boolean;
 }) {
   const qc = useQueryClient();
+  const [copied, setCopied] = useState(false);
   const revokeMut = useMutation({
     mutationFn: () => revokeInvitation(invitation.id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["team"] }),
@@ -269,6 +270,20 @@ function InvitationRow({
       (new Date(invitation.expiresAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000),
     ),
   );
+  const inviteLink =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/accept-invitation/${invitation.id}`
+      : "";
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard may be blocked on non-HTTPS LAN — fall back to selection.
+      window.prompt("Copy the invite link:", inviteLink);
+    }
+  }
   return (
     <div className="flex flex-wrap items-center gap-3 py-3">
       <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-200 ring-1 ring-amber-400/30">
@@ -283,15 +298,22 @@ function InvitationRow({
         </div>
       </div>
       {canEdit && (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => revokeMut.mutate()}
-          disabled={revokeMut.isPending}
-        >
-          {revokeMut.isPending && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
-          Revoke
-        </Button>
+        <>
+          <Button variant="outline" size="sm" onClick={copyLink}>
+            {copied ? "Copied" : "Copy link"}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => revokeMut.mutate()}
+            disabled={revokeMut.isPending}
+          >
+            {revokeMut.isPending && (
+              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+            )}
+            Revoke
+          </Button>
+        </>
       )}
     </div>
   );
@@ -302,12 +324,14 @@ function InviteModal({ onClose }: { onClose: () => void }) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"admin" | "member">("member");
   const [error, setError] = useState<string | null>(null);
+  const [createdInviteId, setCreatedInviteId] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const mut = useMutation({
     mutationFn: () => inviteMember({ email, role }),
-    onSuccess: () => {
+    onSuccess: (inv) => {
       qc.invalidateQueries({ queryKey: ["team"] });
-      onClose();
+      setCreatedInviteId(inv.id);
     },
     onError: (err) =>
       setError(err instanceof Error ? err.message : "Invite failed"),
@@ -317,6 +341,20 @@ function InviteModal({ onClose }: { onClose: () => void }) {
     e.preventDefault();
     setError(null);
     mut.mutate();
+  }
+
+  const inviteLink = createdInviteId
+    ? `${window.location.origin}/accept-invitation/${createdInviteId}`
+    : "";
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      window.prompt("Copy the invite link:", inviteLink);
+    }
   }
 
   return (
@@ -341,7 +379,7 @@ function InviteModal({ onClose }: { onClose: () => void }) {
         >
           <div className="mb-4 flex items-center justify-between">
             <div className="text-sm font-semibold text-foreground">
-              Invite teammate
+              {createdInviteId ? "Invitation ready" : "Invite teammate"}
             </div>
             <button
               type="button"
@@ -352,57 +390,85 @@ function InviteModal({ onClose }: { onClose: () => void }) {
             </button>
           </div>
 
-          <label className="block">
-            <span className="mb-1 block text-xs font-medium text-muted-foreground">
-              Email
-            </span>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="off"
-              placeholder="teammate@company.com"
-              className="w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-emerald-400/40"
-            />
-          </label>
+          {createdInviteId ? (
+            <>
+              <p className="text-sm text-muted-foreground">
+                Share this link with <span className="text-foreground">{email}</span>.
+                They'll be able to sign up with this email and join your workspace
+                as <span className="text-foreground">{role}</span>.
+              </p>
+              <div className="mt-3 flex items-center gap-2 rounded-md border border-white/10 bg-white/5 px-3 py-2">
+                <input
+                  readOnly
+                  value={inviteLink}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="flex-1 truncate bg-transparent text-xs text-foreground outline-none"
+                />
+                <Button type="button" size="sm" onClick={copyLink}>
+                  {copied ? "Copied" : "Copy"}
+                </Button>
+              </div>
+              <div className="mt-4 flex justify-end">
+                <Button type="button" onClick={onClose}>
+                  Done
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-muted-foreground">
+                  Email
+                </span>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="off"
+                  placeholder="teammate@company.com"
+                  className="w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-emerald-400/40"
+                />
+              </label>
 
-          <label className="mt-3 block">
-            <span className="mb-1 block text-xs font-medium text-muted-foreground">
-              Role
-            </span>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as "admin" | "member")}
-              className="w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-foreground outline-none focus:border-emerald-400/40"
-            >
-              <option value="member">Member — can view dashboard</option>
-              <option value="admin">Admin — can manage integrations + team</option>
-            </select>
-          </label>
+              <label className="mt-3 block">
+                <span className="mb-1 block text-xs font-medium text-muted-foreground">
+                  Role
+                </span>
+                <select
+                  value={role}
+                  onChange={(e) => setRole(e.target.value as "admin" | "member")}
+                  className="w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-foreground outline-none focus:border-emerald-400/40"
+                >
+                  <option value="member">Member — can view dashboard</option>
+                  <option value="admin">Admin — can manage integrations + team</option>
+                </select>
+              </label>
 
-          {error && (
-            <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-              {error === "already_member"
-                ? "This person is already a member of the workspace."
-                : error}
-            </div>
+              {error && (
+                <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                  {error === "already_member"
+                    ? "This person is already a member of the workspace."
+                    : error}
+                </div>
+              )}
+
+              <div className="mt-4 flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={onClose}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={mut.isPending}>
+                  {mut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  Generate invite link
+                </Button>
+              </div>
+
+              <div className="mt-3 text-[11px] text-muted-foreground">
+                Email delivery isn't wired yet — you'll get a shareable link
+                here once created.
+              </div>
+            </>
           )}
-
-          <div className="mt-4 flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={mut.isPending}>
-              {mut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Send invite
-            </Button>
-          </div>
-
-          <div className="mt-3 text-[11px] text-muted-foreground">
-            Email delivery is not wired yet — share the signup link manually
-            until SMTP is configured.
-          </div>
         </form>
       </motion.div>
     </>
