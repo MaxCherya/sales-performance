@@ -17,6 +17,12 @@ FROM node:${NODE_VERSION} AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# Belt-and-braces: ensure tsc starts from a clean slate. Without this, a
+# stale `tsconfig.server.tsbuildinfo` leaking through .dockerignore (or any
+# previously-cached `dist/`) makes tsc skip files it thinks are already
+# emitted, producing a half-empty server/dist and an ERR_MODULE_NOT_FOUND
+# at runtime.
+RUN find . -name "*.tsbuildinfo" -delete && rm -rf server/dist web/dist
 # Generate the Prisma client BEFORE compiling server — tsc needs the types.
 RUN npx prisma generate
 RUN npm run build

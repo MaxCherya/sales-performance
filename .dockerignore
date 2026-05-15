@@ -19,7 +19,7 @@ coverage
 .cache
 tmp
 .tmp
-*.tsbuildinfo
+**/*.tsbuildinfo
 rc-credentials.json
 temporary.txt
 Dockerfile
