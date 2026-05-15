@@ -14,6 +14,7 @@ import { env } from "./env.js";
 import { logger } from "./logger.js";
 import { RcClient, type RingCentralCredentials } from "./ringcentral.js";
 import type { AggregatedStats, RcExtension, TimeRange } from "./types.js";
+import { enrichWithMicrosoft } from "./integrations/microsoft/enrich.js";
 
 interface ExtensionCache {
   records: RcExtension[];
@@ -97,7 +98,15 @@ async function fetchAndCacheRange(orgId: string, range: TimeRange): Promise<void
       maxPages: win.maxPages,
     });
     const stats = aggregate(range, records, extMap, win.start, win.end, win.includeHourly);
-    setStats(orgId, range, stats, records);
+    // Enrich with Microsoft/Dynamics data at poll time, not request time —
+    // otherwise every /api/stats hit (every 5s per dashboard tab) runs ~12
+    // prisma queries via enrichWithMicrosoft. With N tabs open this is the
+    // dominant DB cost. Now enrichment happens at the RC poll cadence (~60s
+    // for "today", less often for longer ranges), and the dashboard just
+    // reads the precomputed blob. MS data freshness is bounded by the RC
+    // tick interval — acceptable for a sales dashboard.
+    const enriched = await enrichWithMicrosoft(orgId, stats);
+    setStats(orgId, range, enriched, records);
     clearError();
     await prisma.integration
       .update({
@@ -169,7 +178,10 @@ export async function computeCustomRange(
   // it (the chart aggregates across days into the same 24-hour axis and
   // becomes confusing).
   const includeHourly = end.getTime() - start.getTime() <= 25 * 60 * 60_000;
-  return aggregate("custom" as TimeRange, records, extMap, start, end, includeHourly);
+  const stats = aggregate("custom" as TimeRange, records, extMap, start, end, includeHourly);
+  // Custom range is uncached, so we enrich inline here (one-shot, not on a
+  // dashboard refetch loop).
+  return enrichWithMicrosoft(orgId, stats);
 }
 
 export async function refreshRange(orgId: string, range: TimeRange): Promise<void> {

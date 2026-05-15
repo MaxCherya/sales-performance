@@ -60,6 +60,9 @@ export class MicrosoftClient {
       grant_type: "client_credentials",
     });
 
+    // 20s on Entra token exchange — typically <500ms; anything longer means
+    // we'd rather fail fast and let the next sync tick try again than block
+    // the entire poller waiting for a stuck connection.
     const res = await fetch(this.tokenEndpoint, {
       method: "POST",
       headers: {
@@ -67,6 +70,7 @@ export class MicrosoftClient {
         Accept: "application/json",
       },
       body,
+      signal: AbortSignal.timeout(20_000),
     });
 
     if (!res.ok) {
@@ -122,7 +126,12 @@ export class MicrosoftClient {
     headers.set("Authorization", `Bearer ${token}`);
     if (!headers.has("Accept")) headers.set("Accept", "application/json");
 
-    const res = await fetch(url, { ...init, headers });
+    // 30s per attempt. Graph + Dynamics list endpoints with $top=5000 can take
+    // tens of seconds on large tenants; this gives them breathing room while
+    // still bounding hung sockets. Each retry resets the budget. Caller can
+    // override via `init.signal` if it needs a different limit.
+    const signal = init.signal ?? AbortSignal.timeout(30_000);
+    const res = await fetch(url, { ...init, headers, signal });
 
     if (res.status === 401 && attempt === 1) {
       this.invalidate(resource);
@@ -133,6 +142,15 @@ export class MicrosoftClient {
       const retryAfter = parseInt(res.headers.get("Retry-After") ?? "10", 10);
       const waitMs = (Number.isFinite(retryAfter) ? retryAfter : 10) * 1000;
       logger.warn({ resource, waitMs, attempt }, "microsoft_rate_limited");
+      await new Promise((r) => setTimeout(r, waitMs));
+      return this.fetch(resource, url, init, attempt + 1);
+    }
+
+    // 5xx backoff. Graph and Dynamics throw 503 during regional maintenance;
+    // exponential delay so we don't pile retries while the service recovers.
+    if (res.status >= 500 && res.status < 600 && attempt <= 3) {
+      const waitMs = 1000 * 2 ** (attempt - 1); // 1s, 2s, 4s
+      logger.warn({ resource, status: res.status, waitMs, attempt }, "microsoft_5xx_retry");
       await new Promise((r) => setTimeout(r, waitMs));
       return this.fetch(resource, url, init, attempt + 1);
     }

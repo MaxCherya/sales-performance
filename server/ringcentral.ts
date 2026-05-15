@@ -50,6 +50,9 @@ export class RcClient {
       assertion: this.creds.jwt,
     });
 
+    // 20s timeout on the auth endpoint — RC token exchange normally returns
+    // in <1s. Anything longer and we'd rather fail fast and surface a
+    // "credentials_rejected" to the user than hang the poller.
     const res = await fetch(url, {
       method: "POST",
       headers: {
@@ -58,6 +61,7 @@ export class RcClient {
         Accept: "application/json",
       },
       body,
+      signal: AbortSignal.timeout(20_000),
     });
 
     if (!res.ok) {
@@ -109,22 +113,34 @@ export class RcClient {
 
   private async rcFetch(
     path: string,
-    options: { accept?: string; allow404?: boolean } = {},
+    options: { accept?: string; allow404?: boolean; timeoutMs?: number } = {},
     attempt = 1,
   ): Promise<Response> {
     const token = await this.getAccessToken();
     const url = path.startsWith("http") ? path : `${this.creds.server}${path}`;
+    // Default 30s; audio recording fetches override to a longer ceiling. Each
+    // attempt gets its own AbortSignal so the timeout resets on 429/401 retry
+    // rather than counting cumulative time across retries.
     const res = await fetch(url, {
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: options.accept ?? "application/json",
       },
+      signal: AbortSignal.timeout(options.timeoutMs ?? 30_000),
     });
 
     if (res.status === 429 && attempt <= 3) {
       const retryAfter = parseInt(res.headers.get("Retry-After") ?? "30", 10);
       const waitMs = (Number.isFinite(retryAfter) ? retryAfter : 30) * 1000;
       logger.warn({ waitMs, attempt }, "rc_rate_limited");
+      await new Promise((r) => setTimeout(r, waitMs));
+      return this.rcFetch(path, options, attempt + 1);
+    }
+
+    // 5xx — exponential backoff so a transient RC outage doesn't kill the poll.
+    if (res.status >= 500 && res.status < 600 && attempt <= 3) {
+      const waitMs = 1000 * 2 ** (attempt - 1); // 1s, 2s, 4s
+      logger.warn({ status: res.status, waitMs, attempt }, "rc_5xx_retry");
       await new Promise((r) => setTimeout(r, waitMs));
       return this.rcFetch(path, options, attempt + 1);
     }
@@ -181,7 +197,7 @@ export class RcClient {
    */
   async authenticatedFetch(
     path: string,
-    options: { accept?: string; allow404?: boolean } = {},
+    options: { accept?: string; allow404?: boolean; timeoutMs?: number } = {},
   ): Promise<Response> {
     return this.rcFetch(path, options);
   }

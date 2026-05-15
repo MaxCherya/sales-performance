@@ -9,10 +9,12 @@ import { logger } from "../logger.js";
 import { readLimiter } from "../security.js";
 import { requireOrg } from "../tenant.js";
 
-// Per-org LRU-ish cache of recording bytes, keyed by recordingId. RC's media
-// CDN is slow (multi-second TTFB) and the audio element will issue several
-// Range requests for a single playback. Buffering once means the user clicks
-// play and it actually plays.
+// LRU-ish cache of recording bytes. Key MUST include orgId — otherwise an
+// authenticated user in org B can hit a recording cached by org A and walk out
+// with another tenant's call audio. The recording authz check below already
+// verifies the recordingId belongs to a call in the caller's org, but
+// defense-in-depth: the cache itself is keyed per-org so even a logic bug
+// can't leak across tenants.
 interface CachedAudio {
   bytes: Buffer;
   contentType: string;
@@ -21,6 +23,9 @@ interface CachedAudio {
 const audioCache = new Map<string, CachedAudio>();
 const AUDIO_CACHE_TTL_MS = 30 * 60_000;
 const AUDIO_CACHE_MAX_ENTRIES = 50;
+
+const audioCacheKey = (orgId: string, recordingId: string): string =>
+  `${orgId}::${recordingId}`;
 
 function pruneAudioCache(): void {
   const now = Date.now();
@@ -34,6 +39,19 @@ function pruneAudioCache(): void {
     const drop = entries.slice(0, audioCache.size - AUDIO_CACHE_MAX_ENTRIES);
     for (const [k] of drop) audioCache.delete(k);
   }
+}
+
+// Check that recordingId is genuinely owned by this org — i.e. there exists a
+// raw RC call record in the org's cache whose recording.id (or leg.recording.id)
+// matches. Without this, the recordingId itself becomes a bearer token: anyone
+// who knows or guesses it could fetch a recording against their own RC tenant.
+function orgOwnsRecording(orgId: string, recordingId: string): boolean {
+  const calls = getOrgRawCalls(orgId);
+  for (const r of calls) {
+    if (r.recording?.id === recordingId) return true;
+    if (r.legs?.some((l) => l.recording?.id === recordingId)) return true;
+  }
+  return false;
 }
 
 export const callsRouter: Router = Router();
@@ -236,17 +254,31 @@ callsRouter.get(
   async (req, res, next) => {
     try {
       const recordingId = recordingIdSchema.parse(req.params.recordingId);
+      const orgId = req.orgId!;
 
-      let cached = audioCache.get(recordingId);
+      // Authz: recordingId must map to a call we've cached for this org. The
+      // RC cache TTL bounds how far back we can play recordings, which matches
+      // the dashboard's window anyway.
+      if (!orgOwnsRecording(orgId, recordingId)) {
+        res.status(404).json({ error: "not_found" });
+        return;
+      }
+
+      const cacheKey = audioCacheKey(orgId, recordingId);
+      let cached = audioCache.get(cacheKey);
       if (!cached) {
-        const client = await getOrgRcClient(req.orgId!);
+        const client = await getOrgRcClient(orgId);
         if (!client) {
           res.status(404).json({ error: "no_integration" });
           return;
         }
+        // 90s timeout: a long sales call can produce ~30 MB of MP3. RC's
+        // recording CDN has multi-second TTFB and we consume the full body
+        // here. 30s (the default) was tripping on >15-min recordings under
+        // average bandwidth.
         const upstream = await client.authenticatedFetch(
           `/restapi/v1.0/account/~/recording/${recordingId}/content`,
-          { accept: "audio/*, */*;q=0.9" },
+          { accept: "audio/*, */*;q=0.9", timeoutMs: 90_000 },
         );
         if (!upstream.body) {
           res.status(502).end();
@@ -255,7 +287,7 @@ callsRouter.get(
         const contentType = upstream.headers.get("content-type") ?? "audio/mpeg";
         const bytes = Buffer.from(await upstream.arrayBuffer());
         cached = { bytes, contentType, fetchedAt: Date.now() };
-        audioCache.set(recordingId, cached);
+        audioCache.set(cacheKey, cached);
         pruneAudioCache();
       }
 
@@ -263,7 +295,10 @@ callsRouter.get(
       const rangeHeader = req.headers.range;
       res.setHeader("Content-Type", cached.contentType);
       res.setHeader("Accept-Ranges", "bytes");
-      res.setHeader("Cache-Control", "private, max-age=600");
+      // Recordings are sensitive PII (call content). No persistent caching
+      // anywhere — not in the browser, not in any intermediate proxy. The
+      // in-process LRU above is the only cache layer, and it sits behind auth.
+      res.setHeader("Cache-Control", "no-store, max-age=0");
 
       if (rangeHeader) {
         const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader);

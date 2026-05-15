@@ -23,6 +23,35 @@ function lockKey(orgId: string, sync: string): string {
   return `${orgId}::${sync}`;
 }
 
+// Concurrency cap for chunked parallel work. Matches Prisma's default
+// connection_limit (num_cpus * 2 + 1, typically 11) — going higher just
+// queues at the pool. 10 is a safe upper bound that leaves room for the
+// rest of the app's reads.
+const UPSERT_CONCURRENCY = 10;
+// Postgres parameter limit is 65535 per query. createMany emits one parameter
+// per column per row; with ~10 columns each, 1000 rows keeps us comfortably
+// under the limit even after Prisma adds its own bind parameters.
+const CREATE_MANY_CHUNK = 1000;
+
+async function processInChunks<T>(
+  items: T[],
+  fn: (item: T) => Promise<void>,
+  concurrency = UPSERT_CONCURRENCY,
+): Promise<void> {
+  for (let i = 0; i < items.length; i += concurrency) {
+    await Promise.all(items.slice(i, i + concurrency).map(fn));
+  }
+}
+
+// Hash a free-text identifier for log lines. Keeps enough signal to correlate
+// repeated failures without persisting PII like a full UPN/email to the logs.
+function hashForLog(v: string | null | undefined): string | null {
+  if (!v) return null;
+  let h = 0;
+  for (let i = 0; i < v.length; i++) h = ((h << 5) - h + v.charCodeAt(i)) | 0;
+  return `h${(h >>> 0).toString(36).padStart(7, "0").slice(0, 7)}`;
+}
+
 /** Wraps a sync function with a per-(org,sync) re-entrancy lock. */
 async function withLock<T>(
   key: string,
@@ -204,7 +233,7 @@ export async function syncEmailCounts(
       }
       totalRows += rows.length;
       const date = new Date(day + "T00:00:00Z");
-      for (const r of rows) {
+      await processInChunks(rows, async (r) => {
         try {
           await prisma.microsoftEmailDaily.upsert({
             where: {
@@ -231,9 +260,14 @@ export async function syncEmailCounts(
           });
           upserted += 1;
         } catch (err) {
-          logger.warn({ err, orgId, upn: r.upn, day }, "ms_email_upsert_failed");
+          // upn is PII (typically firstname.lastname@company.com). Log a hash
+          // instead so repeated failures can still be correlated.
+          logger.warn(
+            { err, orgId, userHash: hashForLog(r.upn), day },
+            "ms_email_upsert_failed",
+          );
         }
-      }
+      });
     }
     logger.info(
       { orgId, days: days.length, rows: totalRows, upserted, failures },
@@ -252,7 +286,7 @@ export async function syncDynamicsSystemUsers(
 ): Promise<{ upserted: number }> {
   const result = await withLock(lockKey(orgId, "dyn-users"), async () => {
     const rows = await listSystemUsers(client);
-    for (const r of rows) {
+    await processInChunks(rows, async (r) => {
       try {
         await prisma.dynamicsSystemUser.upsert({
           where: {
@@ -282,7 +316,7 @@ export async function syncDynamicsSystemUsers(
       } catch (err) {
         logger.warn({ err, orgId, systemuserid: r.systemuserid }, "dyn_user_upsert_failed");
       }
-    }
+    });
     logger.info({ orgId, count: rows.length }, "dyn_system_users_synced");
     return { upserted: rows.length };
   });
@@ -306,7 +340,7 @@ export async function syncDynamicsActivities(
       systemUsers.map((u) => [u.dynamicsSystemUserId, u.internalEmailAddress]),
     );
 
-    for (const r of rows) {
+    await processInChunks(rows, async (r) => {
       try {
         const ownerEmail = r._ownerid_value ? emailById.get(r._ownerid_value) ?? null : null;
         await prisma.dynamicsActivity.upsert({
@@ -350,7 +384,7 @@ export async function syncDynamicsActivities(
       } catch (err) {
         logger.warn({ err, orgId, activityid: r.activityid }, "dyn_activity_upsert_failed");
       }
-    }
+    });
     logger.info({ orgId, count: rows.length }, "dyn_activities_synced");
     return { upserted: rows.length };
   });
@@ -372,7 +406,7 @@ export async function syncDynamicsOpportunities(
       systemUsers.map((u) => [u.dynamicsSystemUserId, u.internalEmailAddress]),
     );
 
-    for (const r of rows) {
+    await processInChunks(rows, async (r) => {
       try {
         const ownerEmail = r._ownerid_value ? emailById.get(r._ownerid_value) ?? null : null;
         await prisma.dynamicsOpportunity.upsert({
@@ -417,7 +451,7 @@ export async function syncDynamicsOpportunities(
       } catch (err) {
         logger.warn({ err, orgId, opportunityid: r.opportunityid }, "dyn_opp_upsert_failed");
       }
-    }
+    });
     logger.info({ orgId, count: rows.length }, "dyn_opportunities_synced");
     return { upserted: rows.length };
   });
@@ -436,10 +470,23 @@ export async function syncDynamicsContactsAccountsAndRebuildIndex(
         listAccounts(client),
       ]);
 
+      // Defensive guard: if BOTH endpoints came back with zero results,
+      // assume a transient sync glitch (403 mid-flight, partial network
+      // partition, etc.) and skip the destructive rebuild below. Without
+      // this guard, a single bad sync truncates the entire phone index and
+      // call-detail modals stop matching contacts until the next slow tick.
+      if (accounts.length === 0 && contacts.length === 0) {
+        logger.warn(
+          { orgId },
+          "dyn_contacts_accounts_empty_skipping_rebuild",
+        );
+        return { contacts: 0, accounts: 0, indexEntries: 0 };
+      }
+
       // Upsert accounts first so contact parent lookups can resolve names.
       const accountNameById = new Map<string, string | null>();
-      for (const a of accounts) {
-        accountNameById.set(a.accountid, a.name);
+      for (const a of accounts) accountNameById.set(a.accountid, a.name);
+      await processInChunks(accounts, async (a) => {
         try {
           await prisma.dynamicsAccount.upsert({
             where: {
@@ -473,9 +520,9 @@ export async function syncDynamicsContactsAccountsAndRebuildIndex(
         } catch (err) {
           logger.warn({ err, accountid: a.accountid }, "dyn_account_upsert_failed");
         }
-      }
+      });
 
-      for (const c of contacts) {
+      await processInChunks(contacts, async (c) => {
         const parentName = c._parentcustomerid_value
           ? accountNameById.get(c._parentcustomerid_value) ?? null
           : null;
@@ -520,7 +567,7 @@ export async function syncDynamicsContactsAccountsAndRebuildIndex(
         } catch (err) {
           logger.warn({ err, contactid: c.contactid }, "dyn_contact_upsert_failed");
         }
-      }
+      });
 
       // Rebuild the phone index. We wipe + bulk-create inside a transaction so
       // there's no window where lookups return half-truths.
@@ -559,10 +606,33 @@ export async function syncDynamicsContactsAccountsAndRebuildIndex(
         }
       }
 
-      await prisma.$transaction([
-        prisma.phoneIndex.deleteMany({ where: { organizationId: orgId } }),
-        prisma.phoneIndex.createMany({ data: indexRows }),
-      ]);
+      // Rebuild in chunks: a single createMany with tens of thousands of rows
+      // can blow past Postgres's parameter limit. We bracket the wipe + first
+      // chunk inside a transaction so lookups never see an empty index; later
+      // chunks append safely (worst case is briefly-partial results during a
+      // ~100ms window, much better than a wipe-with-no-recovery).
+      if (indexRows.length === 0) {
+        // Safety: don't wipe to empty either. Skip the rebuild and let the
+        // next successful sync pick it up.
+        logger.warn(
+          { orgId, contacts: contacts.length, accounts: accounts.length },
+          "phone_index_skip_empty_rebuild",
+        );
+      } else {
+        const chunks: Prisma.PhoneIndexCreateManyInput[][] = [];
+        for (let i = 0; i < indexRows.length; i += CREATE_MANY_CHUNK) {
+          chunks.push(indexRows.slice(i, i + CREATE_MANY_CHUNK));
+        }
+        // indexRows.length > 0 is guaranteed by the surrounding else, so
+        // chunks[0] is guaranteed to exist — non-null assertion.
+        await prisma.$transaction([
+          prisma.phoneIndex.deleteMany({ where: { organizationId: orgId } }),
+          prisma.phoneIndex.createMany({ data: chunks[0]! }),
+        ]);
+        for (let i = 1; i < chunks.length; i++) {
+          await prisma.phoneIndex.createMany({ data: chunks[i]! });
+        }
+      }
 
       logger.info(
         { orgId, contacts: contacts.length, accounts: accounts.length, indexEntries: indexRows.length },
@@ -587,7 +657,7 @@ export async function syncDynamicsLeads(
   const result = await withLock(lockKey(orgId, "dyn-leads"), async () => {
     const leads = await listLeads(client);
     let upserted = 0;
-    for (const l of leads) {
+    await processInChunks(leads, async (l) => {
       try {
         await prisma.dynamicsLead.upsert({
           where: {
@@ -633,7 +703,7 @@ export async function syncDynamicsLeads(
       } catch (err) {
         logger.warn({ err, leadid: l.leadid }, "dyn_lead_upsert_failed");
       }
-    }
+    });
     logger.info({ orgId, count: upserted }, "dyn_leads_synced");
     return { upserted };
   });

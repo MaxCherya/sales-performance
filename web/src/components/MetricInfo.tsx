@@ -19,7 +19,12 @@ export function MetricInfo({
   metricKey: MetricKey;
   className?: string;
 }) {
-  const help = METRIC_HELP[metricKey];
+  const help = METRIC_HELP[metricKey] as {
+    title: string;
+    body: string;
+    source?: string;
+    caveat?: string;
+  };
   if (!help) return null;
   return (
     <Tooltip delayDuration={150}>

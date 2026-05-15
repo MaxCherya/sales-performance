@@ -322,56 +322,64 @@ teamRouter.post(
         return;
       }
 
-      const existingMember = await prisma.member.findUnique({
-        where: {
-          organizationId_userId: {
-            organizationId: inv.organizationId,
-            userId: req.userId!,
-          },
-        },
-      });
-      if (!existingMember) {
-        await prisma.member.create({
-          data: {
-            organizationId: inv.organizationId,
-            userId: req.userId!,
-            role: inv.role,
-          },
-        });
-      }
-
-      await prisma.invitation.update({
-        where: { id: inv.id },
-        data: { status: "accepted" },
-      });
-
-      // If the user only landed in this app via the auto-created "<Name>'s
-      // Workspace" stub (better-auth's signup hook makes one when no other org
-      // claim applies), prune it so the dashboard doesn't show two orgs.
-      const otherMemberships = await prisma.member.findMany({
-        where: {
-          userId: req.userId!,
-          NOT: { organizationId: inv.organizationId },
-        },
-        include: {
-          organization: {
-            include: {
-              _count: { select: { members: true, invitations: true } },
+      // Wrap member creation + invitation flip + stub-workspace pruning in a
+      // single DB transaction so a crash partway through doesn't leave the
+      // user as a member with the invitation still pending (which would then
+      // 409 on retry) or orphan stub orgs. setActiveOrganization stays
+      // outside the tx since it touches session state, not DB state that
+      // needs rollback.
+      await prisma.$transaction(async (tx) => {
+        const existingMember = await tx.member.findUnique({
+          where: {
+            organizationId_userId: {
+              organizationId: inv.organizationId,
+              userId: req.userId!,
             },
           },
-        },
-      });
-      for (const m of otherMemberships) {
-        if (
-          m.role === "owner" &&
-          m.organization._count.members === 1 &&
-          m.organization._count.invitations === 0
-        ) {
-          await prisma.organization.delete({
-            where: { id: m.organizationId },
+        });
+        if (!existingMember) {
+          await tx.member.create({
+            data: {
+              organizationId: inv.organizationId,
+              userId: req.userId!,
+              role: inv.role,
+            },
           });
         }
-      }
+
+        await tx.invitation.update({
+          where: { id: inv.id },
+          data: { status: "accepted" },
+        });
+
+        // If the user only landed in this app via the auto-created "<Name>'s
+        // Workspace" stub (better-auth's signup hook makes one when no other
+        // org claim applies), prune it so the dashboard doesn't show two orgs.
+        const otherMemberships = await tx.member.findMany({
+          where: {
+            userId: req.userId!,
+            NOT: { organizationId: inv.organizationId },
+          },
+          include: {
+            organization: {
+              include: {
+                _count: { select: { members: true, invitations: true } },
+              },
+            },
+          },
+        });
+        for (const m of otherMemberships) {
+          if (
+            m.role === "owner" &&
+            m.organization._count.members === 1 &&
+            m.organization._count.invitations === 0
+          ) {
+            await tx.organization.delete({
+              where: { id: m.organizationId },
+            });
+          }
+        }
+      });
 
       // Switch the user's active org so the next /api/me + /api/stats
       // requests resolve to the newly-joined org instead of falling back

@@ -5,7 +5,6 @@ import { passkey } from "@better-auth/passkey";
 import { prisma } from "./db.js";
 import { env } from "./env.js";
 import { logger } from "./logger.js";
-import { DEFAULT_ORG_SLUG } from "./bootstrap.js";
 
 if (!env.BETTER_AUTH_SECRET || !env.BETTER_AUTH_URL) {
   throw new Error(
@@ -36,8 +35,12 @@ export const auth = betterAuth({
   },
 
   session: {
-    expiresIn: 60 * 60 * 24 * 7,
-    updateAge: 60 * 60 * 24,
+    // 24h absolute expiry with a 1h sliding update — short enough that a
+    // stolen cookie has a small useful window, long enough that active users
+    // don't get bounced mid-day. Bump back up if customer support tickets
+    // suggest people are getting logged out unexpectedly.
+    expiresIn: 60 * 60 * 24,
+    updateAge: 60 * 60,
     cookieCache: { enabled: true, maxAge: 5 * 60 },
   },
 
@@ -67,48 +70,30 @@ export const auth = betterAuth({
     user: {
       create: {
         after: async (user) => {
-          // First-user-wins for the seeded Default Organization (which already
-          // has the RingCentral integration). Subsequent signups get their own
-          // org.
+          // Every new signup gets their own fresh workspace. They can be
+          // invited into other orgs via the team invitation flow.
+          //
+          // We DO NOT auto-claim the seeded Default Organization here —
+          // doing so would let whoever signs up first after a deploy capture
+          // an org that already has RC/MS integrations + customer data.
+          // Bootstrap accounts must be created by an operator (e.g. via
+          // scripts/reset-password.ts) and explicitly added to the seeded org.
           try {
-            const defaultOrg = await prisma.organization.findUnique({
-              where: { slug: DEFAULT_ORG_SLUG },
+            const slug = `org-${user.id.slice(0, 8)}`;
+            const newOrg = await prisma.organization.create({
+              data: { name: `${user.name}'s Workspace`, slug },
             });
-            if (!defaultOrg) return;
-
-            const existingMembers = await prisma.member.count({
-              where: { organizationId: defaultOrg.id },
+            await prisma.member.create({
+              data: {
+                organizationId: newOrg.id,
+                userId: user.id,
+                role: "owner",
+              },
             });
-
-            if (existingMembers === 0) {
-              await prisma.member.create({
-                data: {
-                  organizationId: defaultOrg.id,
-                  userId: user.id,
-                  role: "owner",
-                },
-              });
-              logger.info(
-                { userId: user.id, orgId: defaultOrg.id },
-                "first_user_claimed_default_org",
-              );
-            } else {
-              const slug = `org-${user.id.slice(0, 8)}`;
-              const newOrg = await prisma.organization.create({
-                data: { name: `${user.name}'s Workspace`, slug },
-              });
-              await prisma.member.create({
-                data: {
-                  organizationId: newOrg.id,
-                  userId: user.id,
-                  role: "owner",
-                },
-              });
-              logger.info(
-                { userId: user.id, orgId: newOrg.id },
-                "new_user_org_created",
-              );
-            }
+            logger.info(
+              { userId: user.id, orgId: newOrg.id },
+              "new_user_org_created",
+            );
           } catch (err) {
             logger.error({ err, userId: user.id }, "post_signup_org_setup_failed");
           }

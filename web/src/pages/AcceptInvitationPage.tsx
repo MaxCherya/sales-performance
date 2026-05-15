@@ -162,7 +162,7 @@ export function AcceptInvitationPage() {
               Sign out and sign back in with the invited email to continue.
             </p>
             <Button
-              variant="secondary"
+              variant="outline"
               className="w-full"
               onClick={async () => {
                 await authClient.signOut();

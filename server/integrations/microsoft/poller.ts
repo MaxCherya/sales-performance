@@ -27,6 +27,16 @@ interface OrgScheduler {
 const schedulers = new Map<string, OrgScheduler>();
 const orgClients = new Map<string, MicrosoftClient>();
 
+// Scheduler-level inflight guards. If a fast tick is still running when the
+// next interval fires, we skip rather than overlap — the inner withLock guards
+// per-sync re-entrancy, but without this scheduler-level dedupe the sibling
+// Promise.allSettled syncs would all re-run in parallel with the previous tick,
+// hammering the Graph/Dynamics APIs with duplicate work. Mirror the pattern
+// from server/poller.ts's `inflight` map.
+const inflightFast = new Map<string, Promise<void>>();
+const inflightSlow = new Map<string, Promise<void>>();
+const inflightEmail = new Map<string, Promise<void>>();
+
 export function invalidateMicrosoftClient(orgId: string): void {
   orgClients.delete(orgId);
 }
@@ -54,7 +64,7 @@ export async function getOrgMicrosoftClient(
   return fresh;
 }
 
-async function runFastSync(orgId: string): Promise<void> {
+async function runFastSyncImpl(orgId: string): Promise<void> {
   const client = await getOrgMicrosoftClient(orgId);
   if (!client) return;
   try {
@@ -72,7 +82,7 @@ async function runFastSync(orgId: string): Promise<void> {
   }
 }
 
-async function runSlowSync(orgId: string): Promise<void> {
+async function runSlowSyncImpl(orgId: string): Promise<void> {
   const client = await getOrgMicrosoftClient(orgId);
   if (!client) return;
   // Run each sync independently so a permission failure on Graph doesn't
@@ -99,7 +109,7 @@ async function runSlowSync(orgId: string): Promise<void> {
   await recordSyncTimestamp(orgId, "slow");
 }
 
-async function runEmailSync(orgId: string): Promise<void> {
+async function runEmailSyncImpl(orgId: string): Promise<void> {
   const client = await getOrgMicrosoftClient(orgId);
   if (!client) return;
   try {
@@ -108,6 +118,35 @@ async function runEmailSync(orgId: string): Promise<void> {
   } catch (err) {
     await recordError(orgId, err);
   }
+}
+
+// Dedupe wrappers: if a previous tick is still running, return that Promise
+// rather than starting another. Without this, a slow tick that exceeds its
+// interval (e.g. a 35-min slow sync against a 30-min interval) would have the
+// next interval start a sibling — they would race against each other, doubling
+// the load on Graph/Dynamics and producing the inconsistent log lines.
+function dedupe(
+  map: Map<string, Promise<void>>,
+  orgId: string,
+  fn: () => Promise<void>,
+): Promise<void> {
+  const existing = map.get(orgId);
+  if (existing) return existing;
+  const p = fn().finally(() => map.delete(orgId));
+  map.set(orgId, p);
+  return p;
+}
+
+async function runFastSync(orgId: string): Promise<void> {
+  return dedupe(inflightFast, orgId, () => runFastSyncImpl(orgId));
+}
+
+async function runSlowSync(orgId: string): Promise<void> {
+  return dedupe(inflightSlow, orgId, () => runSlowSyncImpl(orgId));
+}
+
+async function runEmailSync(orgId: string): Promise<void> {
+  return dedupe(inflightEmail, orgId, () => runEmailSyncImpl(orgId));
 }
 
 async function recordError(orgId: string, err: unknown): Promise<void> {

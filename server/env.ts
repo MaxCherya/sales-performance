@@ -67,9 +67,39 @@ if (!parsed.success) {
     .map((i) => `  - ${i.path.join(".") || "(env)"}: ${i.message}`)
     .join("\n");
   // Use console.error here because the logger may pull env at boot time.
+  // Emit one structured JSON line for the log aggregator AND a human line.
+  console.error(
+    JSON.stringify({
+      level: "fatal",
+      msg: "env_validation_failed",
+      issues: parsed.error.issues.map((i) => ({
+        path: i.path.join(".") || "(env)",
+        message: i.message,
+      })),
+    }),
+  );
   console.error(`[env] invalid configuration:\n${issues}`);
   console.error("[env] copy .env.example to .env and fill in the required values.");
   process.exit(1);
+}
+
+// Production guard: require TLS to Postgres. SECURITY.md commits to TLS-only
+// connections; without this check a misconfigured DATABASE_URL silently
+// downgrades to plaintext (cleartext credentials and call data over the wire).
+// In dev / docker-compose, TLS is unnecessary so we only enforce in prod.
+if (parsed.data.NODE_ENV === "production") {
+  const dbUrl = parsed.data.DATABASE_URL;
+  const isLocalhost = /@(localhost|127\.0\.0\.1)(:|\/)/.test(dbUrl);
+  if (!isLocalhost && !/[?&]sslmode=(require|verify-ca|verify-full)/i.test(dbUrl)) {
+    console.error(
+      JSON.stringify({
+        level: "fatal",
+        msg: "database_url_missing_sslmode",
+        hint: "Append ?sslmode=require to DATABASE_URL (or sslmode=verify-full for stronger CA pinning).",
+      }),
+    );
+    process.exit(1);
+  }
 }
 
 const allowedOriginsList = parsed.data.ALLOWED_ORIGINS

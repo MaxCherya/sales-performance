@@ -43,6 +43,13 @@ coverageRouter.get("/", readLimiter, requireOrg, async (req, res, next) => {
     // Open lead book — leads in state Open (statecode = 0) with a non-null
     // owner. Disqualified/qualified leads are excluded; coverage is about
     // active prospects.
+    //
+    // Capped at 50k rows per org. Without a cap, an org with millions of
+    // leads would OOM the process pulling the entire book into a Set. 50k is
+    // generous for any realistic sales team (typical books are <5k per rep,
+    // <50k per org); larger orgs need to add a "scope by owner subset" filter
+    // before this becomes a pagination problem.
+    const LEAD_BOOK_CAP = 50_000;
     const leads = await prisma.dynamicsLead.findMany({
       where: {
         organizationId: orgId,
@@ -56,6 +63,8 @@ coverageRouter.get("/", readLimiter, requireOrg, async (req, res, next) => {
         fullName: true,
         ownerSystemUserId: true,
       },
+      take: LEAD_BOOK_CAP,
+      orderBy: { modifiedOn: "desc" },
     });
 
     if (leads.length === 0) {
@@ -73,15 +82,18 @@ coverageRouter.get("/", readLimiter, requireOrg, async (req, res, next) => {
 
     const leadIdSet = new Set(leads.map((l) => l.dynamicsLeadId));
 
-    // Activities in the window owned by a rep — touched leads = activity's
-    // regarding_object_id matches a lead in the book. (We could also chain
-    // through contacts/opps for accounts, but leads-as-regarding is the 99%
-    // path here.)
+    // Activities in the window owned by a rep, regarding a lead. We filter on
+    // `regardingObjectType = "lead"` at the DB rather than passing a huge
+    // `IN (?)` list of leadIds — that approach blows up the planner once the
+    // lead set is in the tens of thousands. We intersect with leadIdSet in
+    // app code (the regardingObjectType filter + window already prunes 99% of
+    // rows; a few activities against converted/disqualified leads sneak
+    // through and get dropped here).
     const activities = await prisma.dynamicsActivity.findMany({
       where: {
         organizationId: orgId,
         ownerSystemUserId: { not: null },
-        regardingObjectId: { in: Array.from(leadIdSet) },
+        regardingObjectType: "lead",
         OR: [
           { scheduledStart: { gte: windowStart, lte: windowEnd } },
           {
@@ -98,10 +110,13 @@ coverageRouter.get("/", readLimiter, requireOrg, async (req, res, next) => {
       },
     });
 
-    // Per-rep touched-lead sets.
+    // Per-rep touched-lead sets. Drop activities whose regardingObjectId
+    // isn't in the open-lead book — those are touches on converted/disqualified
+    // leads and shouldn't count toward "active prospect coverage".
     const touchedByRep = new Map<string, Set<string>>();
     for (const a of activities) {
       if (!a.ownerSystemUserId || !a.regardingObjectId) continue;
+      if (!leadIdSet.has(a.regardingObjectId)) continue;
       let set = touchedByRep.get(a.ownerSystemUserId);
       if (!set) {
         set = new Set();

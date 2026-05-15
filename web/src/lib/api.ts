@@ -18,6 +18,15 @@ export interface ConnectRingCentralInput {
 }
 
 async function jsonOrThrow<T>(res: Response): Promise<T> {
+  if (res.status === 401) {
+    // Session expired. Fire a window event so the QueryClient can invalidate
+    // ["me"] — AuthGate then flips back to the sign-in screen instead of
+    // showing the user a wall of "API 401" toasts on every refetch.
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("session-expired"));
+    }
+    throw new Error("session_expired");
+  }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`API ${res.status}: ${text || res.statusText}`);

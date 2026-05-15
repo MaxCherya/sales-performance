@@ -1,6 +1,7 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
+import compression from "compression";
 import { pinoHttp } from "pino-http";
 import { ZodError } from "zod";
 import { toNodeHandler } from "better-auth/node";
@@ -34,7 +35,6 @@ import { microsoftRouter } from "./routes/microsoft.js";
 import { repMappingRouter } from "./routes/repMapping.js";
 import { coverageRouter } from "./routes/coverage.js";
 import { startAllMicrosoftSchedulers } from "./integrations/microsoft/poller.js";
-import { enrichWithMicrosoft } from "./integrations/microsoft/enrich.js";
 
 const app = express();
 
@@ -67,6 +67,11 @@ app.use(
 
 app.use(helmetMiddleware);
 
+// gzip everything by default. Vite's hashed bundles are highly compressible
+// (the 1.18 MB JS chunk drops to ~350 KB gzipped). Cheap CPU for a big TTFB
+// win on first paint.
+app.use(compression());
+
 if (env.NODE_ENV === "production" && env.TRUST_PROXY) {
   app.use((req, res, next) => {
     if (req.secure || req.header("x-forwarded-proto") === "https") return next();
@@ -82,7 +87,30 @@ app.use(express.json({ limit: "64kb" }));
 app.use(authTenantMiddleware);
 
 // ─── public routes ───────────────────────────────────────────────────────────
-app.get("/api/health", readLimiter, (req, res) => {
+// Liveness — "is this process responding?" Used by container orchestrators to
+// decide whether to restart the pod. No DB call, no rate-limit (LBs may probe
+// dozens of times/min from one source IP).
+app.get("/api/health/live", (_req, res) => {
+  res.json({ status: "ok", uptime: process.uptime() });
+});
+
+// Readiness — "should traffic be routed to me?" Probes Postgres so a pod with
+// a broken DB connection gets pulled out of rotation. 1s timeout so a slow DB
+// returns 503 fast rather than queueing health checks.
+app.get("/api/health/ready", async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ status: "ready" });
+  } catch (err) {
+    logger.warn({ err }, "readiness_probe_failed");
+    res.status(503).json({ status: "not_ready", reason: "database_unreachable" });
+  }
+});
+
+// Legacy + per-org dashboard health (cache age, token validity). Kept for the
+// UI's connection-status indicator; load balancers should use /live or /ready
+// above. Not rate-limited so the LB probe path is consistent.
+app.get("/api/health", (req, res) => {
   res.json(getHealth(req.orgId ?? null));
 });
 
@@ -314,7 +342,7 @@ app.get("/api/stats", readLimiter, requireOrg, async (req, res, next) => {
 
     // Custom range: bypass the cache and compute fresh from RC. Bigger window
     // = slower request, but custom is interactive only (no background poll),
-    // so we accept the latency.
+    // so we accept the latency. Enrichment is done inside computeCustomRange.
     if (range === "custom") {
       const stats = await computeCustomRange(
         orgId,
@@ -325,8 +353,7 @@ app.get("/api/stats", readLimiter, requireOrg, async (req, res, next) => {
         res.status(503).json({ error: "warming_up", range });
         return;
       }
-      const enriched = await enrichWithMicrosoft(orgId, stats);
-      res.json({ ...enriched, cacheAgeMs: 0, stale: false });
+      res.json({ ...stats, cacheAgeMs: 0, stale: false });
       return;
     }
 
@@ -336,12 +363,14 @@ app.get("/api/stats", readLimiter, requireOrg, async (req, res, next) => {
       res.status(503).json({ error: "warming_up", range });
       return;
     }
-    const enriched = await enrichWithMicrosoft(orgId, cached.data);
+    // Data is already enriched at poll time (see poller.ts:fetchAndCacheRange).
+    // No per-request enrichment — that used to fire ~12 prisma queries on
+    // every dashboard refetch and was the dominant DB cost.
     const ageMs = Date.now() - cached.updatedAt;
     const isLive = range === "today" || range === "week";
     const staleAfterMs = isLive ? 3 * 60_000 : 20 * 60_000;
     res.json({
-      ...enriched,
+      ...cached.data,
       cacheAgeMs: ageMs,
       stale: ageMs > staleAfterMs,
     });
@@ -352,8 +381,34 @@ app.get("/api/stats", readLimiter, requireOrg, async (req, res, next) => {
 
 // ─── static frontend ─────────────────────────────────────────────────────────
 const webDist = resolveWebDir();
-app.use(express.static(webDist, { index: false, maxAge: "1h" }));
+// Hashed bundles under /assets — content-addressed filenames mean they can
+// (and should) be cached forever. Safe instant rollouts: new deploy = new
+// hashes = new files; clients keep the old ones cached without conflict.
+app.use(
+  "/assets",
+  express.static(path.join(webDist, "assets"), {
+    index: false,
+    immutable: true,
+    maxAge: "365d",
+  }),
+);
+// Everything else (favicon, root-level static files) — short cache, no immutable.
+app.use(
+  express.static(webDist, {
+    index: false,
+    maxAge: "1h",
+    setHeaders: (res, filePath) => {
+      // index.html and the SPA shell must NOT be cached, or rolling out a new
+      // build means clients keep loading the old shell that references stale
+      // asset filenames.
+      if (filePath.endsWith("index.html")) {
+        res.setHeader("Cache-Control", "no-cache");
+      }
+    },
+  }),
+);
 app.get("*", (_req, res) => {
+  res.setHeader("Cache-Control", "no-cache");
   res.sendFile(path.join(webDist, "index.html"));
 });
 

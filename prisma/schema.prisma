@@ -382,6 +382,14 @@ model DynamicsActivity {
   @@index([organizationId, ownerSystemUserId])
   @@index([organizationId, scheduledStart])
   @@index([organizationId, activityTypeCode])
+  // Hot paths: coverage report filters activities by (org, owner, regardingObjectId
+  // ∈ leads, scheduledStart-window OR modifiedOn-window); call-detail modal
+  // counts activities by (org, regardingObjectId) in a 90d window. Without
+  // these compound indexes Postgres heap-scans a partial index then re-filters
+  // — fine at thousands of rows, breaks at millions.
+  @@index([organizationId, regardingObjectId])
+  @@index([organizationId, modifiedOn])
+  @@index([organizationId, regardingObjectType, scheduledStart])
   @@map("dynamics_activity")
 }
 
@@ -409,6 +417,11 @@ model DynamicsOpportunity {
   @@unique([organizationId, dynamicsOpportunityId])
   @@index([organizationId, ownerSystemUserId])
   @@index([organizationId, stateCode])
+  // Call-detail modal: open opps for an account (customerId). Pipeline panel:
+  // top 5 open opps by estimatedValue. Stats range query: opps closed in window.
+  @@index([organizationId, customerId, stateCode])
+  @@index([organizationId, stateCode, estimatedValue])
+  @@index([organizationId, actualCloseDate])
   @@map("dynamics_opportunity")
 }
 
@@ -461,6 +474,10 @@ model DynamicsLead {
   @@unique([organizationId, dynamicsLeadId])
   @@index([organizationId, ownerSystemUserId])
   @@index([organizationId, stateCode])
+  // Coverage report: open leads (stateCode=0) by owner. Without this compound
+  // index the planner picks the stateCode index and re-filters by owner — fine
+  // at hundreds of leads, miserable at hundreds of thousands.
+  @@index([organizationId, stateCode, ownerSystemUserId])
   @@map("dynamics_lead")
 }
 

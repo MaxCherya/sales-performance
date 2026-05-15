@@ -20,6 +20,22 @@ export const logger = pino({
       "*.ENCRYPTION_KEY",
       "*.DATABASE_URL",
       "*.BETTER_AUTH_SECRET",
+      // PII redaction — emails, UPNs, phone numbers, and meeting subjects
+      // should never appear in logs. SECURITY.md commits to this. Hash these
+      // with the hashForLog helper before logging if you need to correlate
+      // repeated failures.
+      "*.email",
+      "*.upn",
+      "*.userUpn",
+      "*.userPrincipalName",
+      "*.mail",
+      "*.subject",
+      "*.fullName",
+      "*.displayName",
+      "*.phoneNumber",
+      "*.telephone1",
+      "*.telephone2",
+      "*.mobilePhone",
     ],
     censor: "[REDACTED]",
   },
