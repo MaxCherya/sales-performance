@@ -83,7 +83,7 @@ function GroupChip({ group, active, matchesSelection, onClick, onMenu }: ChipPro
           {group.memberExtIds.length}
         </span>
         {active && !matchesSelection && (
-          <span className="text-[10px] uppercase tracking-wider opacity-70">edited</span>
+          <span className="text-[10px] uppercase tracking-[0.14em] opacity-70">edited</span>
         )}
       </button>
       <button
@@ -92,7 +92,7 @@ function GroupChip({ group, active, matchesSelection, onClick, onMenu }: ChipPro
           e.stopPropagation();
           setMenuOpen((v) => !v);
         }}
-        className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-card text-muted-foreground opacity-0 ring-1 ring-white/10 transition-opacity hover:text-foreground group-hover:opacity-100"
+        className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-card text-muted-foreground opacity-0 ring-1 ring-border/70 transition-opacity hover:text-foreground group-hover:opacity-100"
         style={{ opacity: menuOpen ? 1 : undefined }}
         aria-label="Group actions"
       >
@@ -104,7 +104,7 @@ function GroupChip({ group, active, matchesSelection, onClick, onMenu }: ChipPro
             initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
-            className="absolute left-0 top-full z-10 mt-1 flex w-40 flex-col rounded-lg border border-white/10 bg-card/95 p-1 text-xs shadow-xl backdrop-blur"
+            className="surface-elevated absolute left-0 top-full z-10 mt-1 flex w-40 flex-col rounded-lg border border-border/70 p-1 text-xs shadow-xl"
             onMouseLeave={() => setMenuOpen(false)}
           >
             <button
@@ -113,7 +113,7 @@ function GroupChip({ group, active, matchesSelection, onClick, onMenu }: ChipPro
                 setMenuOpen(false);
                 onMenu("rename");
               }}
-              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-foreground transition-colors hover:bg-white/5"
+              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-foreground transition-colors hover:bg-navy-800/70"
             >
               <Pencil className="h-3 w-3" /> Rename
             </button>
@@ -123,7 +123,7 @@ function GroupChip({ group, active, matchesSelection, onClick, onMenu }: ChipPro
                 setMenuOpen(false);
                 onMenu("recolor");
               }}
-              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-foreground transition-colors hover:bg-white/5"
+              className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-foreground transition-colors hover:bg-navy-800/70"
             >
               <span className={cn("h-3 w-3 rounded-full", palette.dot)} /> Cycle color
             </button>
@@ -218,7 +218,7 @@ export function GroupsBar({ allReps }: { allReps: RepStats[] }) {
   const groups = groupsDoc?.groups ?? [];
 
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-white/5 bg-card/40 px-3 py-2 backdrop-blur-sm">
+    <div className="surface-card flex flex-wrap items-center gap-2 rounded-lg px-3 py-2">
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <Users className="h-3.5 w-3.5" />
         Groups
@@ -230,8 +230,8 @@ export function GroupsBar({ allReps }: { allReps: RepStats[] }) {
         className={cn(
           "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium ring-1 transition-colors",
           selectedRepIds.size === 0
-            ? "bg-white/10 text-foreground ring-white/15"
-            : "text-muted-foreground ring-white/10 hover:bg-white/5",
+            ? "bg-navy-700/70 text-foreground ring-border/70"
+            : "text-muted-foreground ring-border/70 hover:bg-navy-800/70",
         )}
       >
         All

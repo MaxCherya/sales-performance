@@ -316,7 +316,11 @@ model MicrosoftUser {
 
 // Teams/online meetings derived from calendar events flagged as online.
 // Subjects are stored — they are work artifacts, like Dynamics activity subjects.
-// Body / attendee email content is NEVER stored.
+// Body content is NEVER stored. `attendees` holds the invitee list
+// (name/email/type) so the detail modal can render who was invited and
+// cross-link to CRM contacts. `joinWebUrl` lets us resolve the calendar event
+// to a Graph onlineMeeting record on-demand when a user opens the transcript
+// panel — we do NOT cache transcripts.
 model MicrosoftMeeting {
   id                String       @id @default(cuid())
   organizationId    String       @map("organization_id")
@@ -329,12 +333,41 @@ model MicrosoftMeeting {
   endTime           DateTime     @map("end_time")
   durationMinutes   Int          @map("duration_minutes")
   attendeeCount     Int          @default(0) @map("attendee_count")
+  attendees         Json?        @map("attendees")
+  joinWebUrl        String?      @map("join_web_url") @db.Text
+  // iCalUId is stable across every occurrence of a recurring meeting series
+  // (unlike graphEventId which is per-occurrence). Used to collapse the
+  // meetings list — one row per series, expand to see occurrences.
+  iCalUId           String?      @map("ical_uid")
+  // Set true if any attendee's email domain is outside the org — used by KPI
+  // aggregation to differentiate "sales meeting" (external attendee) from
+  // internal syncs. Cheap to precompute at sync time; expensive to recompute
+  // on every KPI request.
+  hasExternalAttendee Boolean    @default(false) @map("has_external_attendee")
+  // The Entra user who owns the meeting (created it). Distinct from
+  // organizerObjectId which is the CALENDAR OWNER (misnomer preserved for
+  // migration reasons). We need the true organizer to fetch attendance
+  // reports from Graph, which are scoped to the meeting owner.
+  trueOrganizerMsId String?      @map("true_organizer_ms_id")
+  // Actual attendance for a completed Teams meeting, fetched from Graph
+  // attendanceReports API. Shape: [{upn, msObjectId, displayName, role,
+  // secondsAttended, joinCount}]. Null = attendance not yet synced (meeting
+  // hasn't ended, or in queue). Empty array = fetched but nobody joined.
+  attendanceRecords Json?        @map("attendance_records")
+  attendanceSyncedAt DateTime?   @map("attendance_synced_at")
   isOnlineMeeting   Boolean      @default(true) @map("is_online_meeting")
   syncedAt          DateTime     @default(now()) @map("synced_at")
+  // Updated on every sync tick that finds this row still on the calendar.
+  // The stale-cleanup job deletes rows whose lastSeenAt is older than the
+  // sync's lookback window — preserves KPI accuracy when meetings are
+  // deleted or cancelled after being synced.
+  lastSeenAt        DateTime     @default(now()) @map("last_seen_at")
 
   @@unique([organizationId, organizerObjectId, graphEventId])
   @@index([organizationId, startTime])
   @@index([organizationId, organizerUpn, startTime])
+  @@index([organizationId, iCalUId])
+  @@index([organizationId, lastSeenAt])
   @@map("microsoft_meeting")
 }
 
@@ -540,6 +573,13 @@ model PhoneIndex {
 // Cross-system identity glue. One row per "rep". rcExtId/msObjectId/dynamicsSystemUserId
 // can each be null until matched. autoMatched=false marks a manual override that
 // future auto-rematch passes must preserve.
+//
+// msObjectIdAliases: additional Entra user IDs that also belong to this rep
+// (shared mailboxes they own, deprecated accounts, personal-vs-shared mailbox
+// identity). Meetings organized by any of these are attributed to this rep.
+// retiredRcExtIds: previous RC extensions this rep held. Calls made under
+// any of these are attributed to the current rep — preserves history when a
+// rep changes extensions.
 model RepMapping {
   id                   String       @id @default(cuid())
   organizationId       String       @map("organization_id")
@@ -548,6 +588,8 @@ model RepMapping {
   email                String?
   rcExtId              String?      @map("rc_ext_id")
   msObjectId           String?      @map("ms_object_id")
+  msObjectIdAliases    String[]     @default([]) @map("ms_object_id_aliases")
+  retiredRcExtIds      String[]     @default([]) @map("retired_rc_ext_ids")
   dynamicsSystemUserId String?      @map("dynamics_system_user_id")
   autoMatched          Boolean      @default(true) @map("auto_matched")
   updatedAt            DateTime     @updatedAt @map("updated_at")

@@ -3,33 +3,203 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/*
+ * Design system — v3 "private banking".
+ *
+ * Reference: Coutts, JPMorgan Private Bank, Xero (dark), Stripe atlas.
+ * The dashboard should feel like a bound quarterly report you would hand to a
+ * board: deep navy paper, ivory type, restrained gold rules and accents.
+ *
+ *   • Background is deep navy, not slate — cooler and denser than v2.
+ *   • Cards are a single lift of navy, framed by a hairline gold-tinted rule.
+ *   • Gold (#C8A968) is the ONLY brand accent — used sparingly on rules,
+ *     eyebrows, active nav, focus rings, and the primary CTA edge.
+ *   • Delta up = muted sage. Delta down = burgundy. Warning = warm ochre.
+ *     No traffic-light greens or neon reds anywhere.
+ *   • Display type is Fraunces (semi-serif, tabular) at low weight for the
+ *     hero number — reads as ledger, not app UI.
+ *   • Body type is Inter, tabular figures on by default.
+ */
 @theme {
-  --color-background: oklch(0.145 0.01 260);
-  --color-foreground: oklch(0.985 0 0);
-  --color-card: oklch(0.18 0.012 260);
-  --color-card-foreground: oklch(0.985 0 0);
-  --color-popover: oklch(0.18 0.012 260);
-  --color-popover-foreground: oklch(0.985 0 0);
-  --color-primary: oklch(0.74 0.18 152);
-  --color-primary-foreground: oklch(0.13 0.05 152);
-  --color-secondary: oklch(0.24 0.014 260);
-  --color-secondary-foreground: oklch(0.985 0 0);
-  --color-muted: oklch(0.24 0.014 260);
-  --color-muted-foreground: oklch(0.7 0.02 260);
-  --color-accent: oklch(0.32 0.05 152);
-  --color-accent-foreground: oklch(0.985 0 0);
-  --color-destructive: oklch(0.62 0.22 27);
-  --color-destructive-foreground: oklch(0.985 0 0);
-  --color-border: oklch(0.28 0.014 260 / 60%);
-  --color-input: oklch(0.28 0.014 260);
-  --color-ring: oklch(0.74 0.18 152);
+  /* ------------------------------------------------------------------ */
+  /* Base surface tokens — the "paper" of the app.                       */
+  /* ------------------------------------------------------------------ */
 
-  --radius-sm: 0.5rem;
-  --radius-md: 0.75rem;
-  --radius-lg: 1rem;
-  --radius-xl: 1.25rem;
+  /* Deep navy paper. Denser than the v2 slate; slightly cool. */
+  --color-background: oklch(0.17 0.025 250);
+  /* Softer than pure #FFF — a warm ivory that reads as parchment, not screen. */
+  --color-foreground: oklch(0.945 0.008 90);
 
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  /* Cards lift by ~5 lightness points and pick up a touch more chroma. */
+  --color-card: oklch(0.22 0.028 250);
+  --color-card-foreground: oklch(0.945 0.008 90);
+
+  --color-popover: oklch(0.24 0.028 250);
+  --color-popover-foreground: oklch(0.945 0.008 90);
+
+  /* Primary accent = gold. Used for the CTA edge, focus rings, eyebrows,
+   * and the hairline under the top nav. Never used as a full-bleed fill. */
+  --color-primary: oklch(0.78 0.095 82);
+  --color-primary-foreground: oklch(0.18 0.03 250);
+
+  --color-secondary: oklch(0.26 0.025 250);
+  --color-secondary-foreground: oklch(0.945 0.008 90);
+
+  --color-muted: oklch(0.26 0.025 250);
+  --color-muted-foreground: oklch(0.72 0.02 250);
+
+  --color-accent: oklch(0.32 0.06 82);
+  --color-accent-foreground: oklch(0.945 0.008 90);
+
+  /* Burgundy, not fire-engine red. The private-bank "loss" colour. */
+  --color-destructive: oklch(0.58 0.14 22);
+  --color-destructive-foreground: oklch(0.97 0.01 90);
+
+  --color-border: oklch(0.34 0.02 250 / 55%);
+  --color-input: oklch(0.24 0.025 250);
+  --color-ring: oklch(0.78 0.095 82);
+
+  /* Brand-level tokens made addressable as `bg-gold-*`, `text-gold-*`, etc. */
+  --color-gold-50: oklch(0.98 0.015 82);
+  --color-gold-100: oklch(0.94 0.03 82);
+  --color-gold-200: oklch(0.90 0.045 82);
+  --color-gold-300: oklch(0.86 0.06 82);
+  --color-gold-400: oklch(0.82 0.08 82);
+  --color-gold-500: oklch(0.78 0.095 82);
+  --color-gold-600: oklch(0.66 0.09 82);
+  --color-gold-700: oklch(0.54 0.075 82);
+  --color-gold-800: oklch(0.40 0.06 82);
+  --color-gold-900: oklch(0.30 0.045 82);
+  --color-gold-950: oklch(0.20 0.03 82);
+
+  /* Deep-navy scale for surfaces / graph fills. */
+  --color-navy-50: oklch(0.95 0.01 250);
+  --color-navy-100: oklch(0.88 0.015 250);
+  --color-navy-200: oklch(0.75 0.02 250);
+  --color-navy-300: oklch(0.60 0.025 250);
+  --color-navy-400: oklch(0.45 0.03 250);
+  --color-navy-500: oklch(0.34 0.03 250);
+  --color-navy-600: oklch(0.28 0.028 250);
+  --color-navy-700: oklch(0.24 0.028 250);
+  --color-navy-800: oklch(0.20 0.028 250);
+  --color-navy-900: oklch(0.17 0.025 250);
+  --color-navy-950: oklch(0.13 0.02 250);
+
+  /* ------------------------------------------------------------------ */
+  /* Tailwind palette overrides.                                         */
+  /* We keep the class NAMES the app already uses (emerald-500 for       */
+  /* positive deltas, rose-500 for losses, amber for warnings, sky for   */
+  /* info, violet & teal for chart categories) but retune every scale to */
+  /* muted private-banking values. This is what makes the redesign work  */
+  /* without rewriting 384 hardcoded classes.                            */
+  /* ------------------------------------------------------------------ */
+
+  /* Emerald → muted sage. "Line went up" without the neon.  */
+  --color-emerald-50:  oklch(0.97 0.015 155);
+  --color-emerald-100: oklch(0.93 0.03 155);
+  --color-emerald-200: oklch(0.86 0.05 155);
+  --color-emerald-300: oklch(0.78 0.07 155);
+  --color-emerald-400: oklch(0.72 0.085 155);
+  --color-emerald-500: oklch(0.62 0.09 155);
+  --color-emerald-600: oklch(0.52 0.085 155);
+  --color-emerald-700: oklch(0.42 0.075 155);
+  --color-emerald-800: oklch(0.32 0.06 155);
+  --color-emerald-900: oklch(0.24 0.045 155);
+  --color-emerald-950: oklch(0.17 0.035 155);
+
+  /* Rose → burgundy / claret. "Loss" in a boardroom, not a warning label. */
+  --color-rose-50:  oklch(0.96 0.015 20);
+  --color-rose-100: oklch(0.91 0.03 20);
+  --color-rose-200: oklch(0.84 0.055 20);
+  --color-rose-300: oklch(0.75 0.085 20);
+  --color-rose-400: oklch(0.65 0.115 20);
+  --color-rose-500: oklch(0.55 0.14 22);
+  --color-rose-600: oklch(0.46 0.13 22);
+  --color-rose-700: oklch(0.38 0.11 22);
+  --color-rose-800: oklch(0.30 0.09 22);
+  --color-rose-900: oklch(0.22 0.07 22);
+  --color-rose-950: oklch(0.16 0.05 22);
+
+  /* Amber → burnished gold / ochre. Warnings still warn, without candy. */
+  --color-amber-50:  oklch(0.97 0.02 82);
+  --color-amber-100: oklch(0.93 0.04 82);
+  --color-amber-200: oklch(0.88 0.06 82);
+  --color-amber-300: oklch(0.82 0.09 82);
+  --color-amber-400: oklch(0.77 0.11 82);
+  --color-amber-500: oklch(0.72 0.12 82);
+  --color-amber-600: oklch(0.60 0.10 82);
+  --color-amber-700: oklch(0.48 0.085 82);
+  --color-amber-800: oklch(0.36 0.065 82);
+  --color-amber-900: oklch(0.26 0.05 82);
+  --color-amber-950: oklch(0.18 0.035 82);
+
+  /* Sky → steel blue. Info states without the crayon. */
+  --color-sky-50:  oklch(0.96 0.012 235);
+  --color-sky-100: oklch(0.90 0.025 235);
+  --color-sky-200: oklch(0.82 0.04 235);
+  --color-sky-300: oklch(0.74 0.055 235);
+  --color-sky-400: oklch(0.66 0.075 235);
+  --color-sky-500: oklch(0.58 0.09 235);
+  --color-sky-600: oklch(0.48 0.08 235);
+  --color-sky-700: oklch(0.38 0.065 235);
+  --color-sky-800: oklch(0.28 0.05 235);
+  --color-sky-900: oklch(0.20 0.035 235);
+  --color-sky-950: oklch(0.14 0.025 235);
+
+  /* Violet → plum. Chart category, restrained. */
+  --color-violet-50:  oklch(0.96 0.015 320);
+  --color-violet-100: oklch(0.90 0.03 320);
+  --color-violet-200: oklch(0.82 0.05 320);
+  --color-violet-300: oklch(0.74 0.07 320);
+  --color-violet-400: oklch(0.65 0.09 320);
+  --color-violet-500: oklch(0.56 0.11 320);
+  --color-violet-600: oklch(0.46 0.09 320);
+  --color-violet-700: oklch(0.36 0.075 320);
+  --color-violet-800: oklch(0.28 0.06 320);
+  --color-violet-900: oklch(0.20 0.045 320);
+  --color-violet-950: oklch(0.14 0.03 320);
+
+  /* Teal → dust teal. Legend / chart category. */
+  --color-teal-50:  oklch(0.96 0.012 190);
+  --color-teal-100: oklch(0.90 0.025 190);
+  --color-teal-200: oklch(0.82 0.04 190);
+  --color-teal-300: oklch(0.74 0.055 190);
+  --color-teal-400: oklch(0.66 0.07 190);
+  --color-teal-500: oklch(0.58 0.08 190);
+  --color-teal-600: oklch(0.48 0.07 190);
+  --color-teal-700: oklch(0.38 0.055 190);
+  --color-teal-800: oklch(0.28 0.045 190);
+  --color-teal-900: oklch(0.20 0.03 190);
+  --color-teal-950: oklch(0.14 0.02 190);
+
+  /* Slate → same navy as the primary background. Any legacy `slate-900` etc
+   * will now read as the dashboard's own base colour. */
+  --color-slate-50:  oklch(0.95 0.01 250);
+  --color-slate-100: oklch(0.90 0.015 250);
+  --color-slate-200: oklch(0.82 0.02 250);
+  --color-slate-300: oklch(0.68 0.025 250);
+  --color-slate-400: oklch(0.52 0.03 250);
+  --color-slate-500: oklch(0.40 0.03 250);
+  --color-slate-600: oklch(0.32 0.028 250);
+  --color-slate-700: oklch(0.26 0.028 250);
+  --color-slate-800: oklch(0.22 0.028 250);
+  --color-slate-900: oklch(0.17 0.025 250);
+  --color-slate-950: oklch(0.13 0.02 250);
+
+  /* ------------------------------------------------------------------ */
+  /* Radii — slightly tighter for a formal, ledger feel.                 */
+  /* ------------------------------------------------------------------ */
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+
+  /* ------------------------------------------------------------------ */
+  /* Type — Inter for body, Fraunces for hero numbers / display.         */
+  /* ------------------------------------------------------------------ */
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --font-display: "Fraunces", "Source Serif Pro", "Iowan Old Style", "Palatino Linotype", Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, "Cascadia Mono", "Roboto Mono", monospace;
 }
 
 @layer base {
@@ -43,37 +213,177 @@
     height: 100%;
   }
   body {
-    background:
-      radial-gradient(circle at 0% 0%, oklch(0.22 0.04 152 / 35%), transparent 55%),
-      radial-gradient(circle at 100% 0%, oklch(0.22 0.04 280 / 25%), transparent 50%),
-      var(--color-background);
+    /* The paper. Deep navy, faint vertical light for depth — like a bound
+     * report photographed under warm gallery lighting. */
+    background-color: var(--color-background);
+    background-image:
+      radial-gradient(
+        ellipse 90% 60% at 50% 0%,
+        oklch(0.22 0.03 250 / 0.9),
+        transparent 60%
+      ),
+      radial-gradient(
+        ellipse 60% 40% at 50% 100%,
+        oklch(0.14 0.02 250 / 0.8),
+        transparent 55%
+      );
+    background-attachment: fixed;
     color: var(--color-foreground);
     font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01", "ss03";
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    letter-spacing: -0.008em;
   }
   #root {
     min-height: 100%;
   }
+  /* All numbers use tabular figures by default — critical for a dashboard
+   * where columns of numbers must align to the pip. */
+  h1, h2, h3, h4, .tabular-nums, [class*="text-"], td, th, .display-num {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Restrained selection colour — dusted gold, not electric blue. */
+  ::selection {
+    background: oklch(0.78 0.095 82 / 0.30);
+    color: var(--color-foreground);
+  }
+}
+
+/* -------------------------------------------------------------------- */
+/*  Display utilities — the "ledger number" look.                        */
+/* -------------------------------------------------------------------- */
+
+/* Hero display numbers. Fraunces at low weight with tight tracking gives
+ * the balance-sheet feel — think a bank statement, not a startup counter.
+ * Use for at most one number per screen. */
+@utility display-num {
+  font-family: var(--font-display);
+  font-weight: 380;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums lining-nums;
+  line-height: 0.95;
+  font-optical-sizing: auto;
+  font-variation-settings: "SOFT" 30, "opsz" 144;
+}
+
+/* Secondary display numbers — same face, smaller size, used for KPI tiles. */
+@utility ledger-num {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums lining-nums;
+  line-height: 1;
+  font-optical-sizing: auto;
+}
+
+/* Fine caps label — "OVERVIEW / METRICS / etc". Now cast in gold. */
+@utility eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--color-gold-400);
+  font-feature-settings: "ss02";
+}
+
+/* Muted eyebrow — same shape, no gold. For sub-eyebrows or minor headers. */
+@utility eyebrow-muted {
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: var(--color-muted-foreground);
 }
 
 @utility scrollbar-thin {
   scrollbar-width: thin;
-  scrollbar-color: oklch(0.32 0.014 260) transparent;
+  scrollbar-color: oklch(0.34 0.02 250) transparent;
 }
 
-@keyframes pulse-ring {
-  0% {
-    box-shadow: 0 0 0 0 oklch(0.74 0.18 152 / 60%);
-  }
-  70% {
-    box-shadow: 0 0 0 10px oklch(0.74 0.18 152 / 0%);
-  }
-  100% {
-    box-shadow: 0 0 0 0 oklch(0.74 0.18 152 / 0%);
-  }
+/* Hairline divider — very faint horizontal rule that fades at both ends. */
+@utility hairline {
+  background: linear-gradient(
+    to right,
+    transparent,
+    var(--color-border),
+    transparent
+  );
+  height: 1px;
 }
 
-.pulse-ring {
-  animation: pulse-ring 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+/* Gold hairline — the "signature rule" you see under nav bars and above
+ * hero numbers on a real bank statement. */
+@utility gold-rule {
+  background: linear-gradient(
+    to right,
+    transparent,
+    oklch(0.78 0.095 82 / 0.55),
+    oklch(0.78 0.095 82 / 0.55),
+    transparent
+  );
+  height: 1px;
+}
+
+/* Solid gold hairline, full width. Use sparingly. */
+@utility gold-rule-solid {
+  background: oklch(0.78 0.095 82 / 0.45);
+  height: 1px;
+}
+
+/* A tiny gold pip / bullet used before eyebrows on some cards, like the
+ * mark on a share certificate. Apply as `<span className="gold-pip" />`. */
+@utility gold-pip {
+  display: inline-block;
+  width: 0.375rem;
+  height: 0.375rem;
+  background: var(--color-gold-500);
+  border-radius: 9999px;
+  box-shadow: 0 0 0 3px oklch(0.78 0.095 82 / 0.12);
+}
+
+/* Softly embossed card surface — a barely-there inner top highlight and a
+ * warm shadow beneath. Applied to any card that should feel "printed". */
+@utility surface-card {
+  background: linear-gradient(
+    to bottom,
+    oklch(0.24 0.028 250),
+    oklch(0.21 0.028 250)
+  );
+  box-shadow:
+    inset 0 1px 0 0 oklch(0.94 0.02 82 / 0.06),
+    0 1px 0 0 oklch(0 0 0 / 0.35),
+    0 12px 32px -18px oklch(0 0 0 / 0.55);
+}
+
+/* Elevated surface — for modals, dropdowns. */
+@utility surface-elevated {
+  background: linear-gradient(
+    to bottom,
+    oklch(0.26 0.028 250),
+    oklch(0.23 0.028 250)
+  );
+  box-shadow:
+    inset 0 1px 0 0 oklch(0.94 0.02 82 / 0.08),
+    0 20px 60px -20px oklch(0 0 0 / 0.75);
+}
+
+/* A subtle guilloché-inspired diagonal pattern for hero backgrounds.
+ * Reads as security-paper texture at low opacity. */
+@utility pattern-guilloche {
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      oklch(0.78 0.095 82 / 0.025) 0,
+      oklch(0.78 0.095 82 / 0.025) 1px,
+      transparent 1px,
+      transparent 6px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      oklch(0.78 0.095 82 / 0.025) 0,
+      oklch(0.78 0.095 82 / 0.025) 1px,
+      transparent 1px,
+      transparent 6px
+    );
 }

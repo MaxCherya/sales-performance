@@ -85,7 +85,7 @@ export function RepRoster({ reps }: { reps: RepStats[] }) {
             click a card to focus the dashboard on that rep
           </span>
         </div>
-        <div className="flex items-center gap-1 rounded-lg bg-white/5 p-1">
+        <div className="flex items-center gap-1 rounded-lg bg-navy-800/70 p-1">
           {(
             [
               { key: "activity", label: "Activity" },
@@ -159,10 +159,10 @@ function RepCard({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2 }}
       className={cn(
-        "flex flex-col gap-3 rounded-xl border p-4 text-left transition-colors",
+        "flex flex-col gap-3 rounded-lg border p-4 text-left transition-colors",
         isSelected
           ? "border-emerald-400/40 bg-emerald-500/[0.05] hover:bg-emerald-500/[0.08]"
-          : "border-white/5 bg-white/[0.02] hover:bg-white/[0.04]",
+          : "border-border/70 bg-navy-900/50 hover:bg-navy-800/60",
         dimmed && "opacity-50",
       )}
     >
@@ -170,8 +170,7 @@ function RepCard({
       <div className="flex items-center gap-3">
         <div
           className={cn(
-            "relative flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-xs font-semibold ring-1",
-            avatarPalette(rep.extId),
+            "relative flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border border-gold-500/30 bg-navy-900/70 text-xs font-semibold text-gold-200",
           )}
         >
           {rep.initials}
@@ -301,8 +300,8 @@ function SourceSection({
     teal: "text-teal-300",
   }[accent];
   return (
-    <div className="rounded-lg border border-white/5 bg-white/[0.015] p-2.5">
-      <div className={cn("mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider", accentClass)}>
+    <div className="rounded-lg border border-border/70 bg-navy-900/50 p-2.5">
+      <div className={cn("mb-1.5 flex items-center gap-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.14em]", accentClass)}>
         {icon}
         {title}
       </div>
@@ -323,7 +322,7 @@ function Stat({
   metricKey?: MetricKey;
 }) {
   return (
-    <div className="flex items-center justify-between gap-2 border-b border-white/[0.03] py-0.5 last:border-0">
+    <div className="flex items-center justify-between gap-2 border-b border-border/70 py-0.5 last:border-0">
       <span className="flex min-w-0 items-center gap-1 truncate text-muted-foreground">
         {label}
         {metricKey && <MetricInfo metricKey={metricKey} />}

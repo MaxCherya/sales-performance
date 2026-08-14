@@ -98,6 +98,46 @@ export function rangeWindow(range: TimeRange, now: Date = new Date()): RangeWind
       };
     }
 
+    case "quarter": {
+      // Rolling 90 days. Distinct from calendar quarters; matches "last 90d"
+      // in the UI, which is more useful than a partial current calendar Q.
+      const start = new Date(todayStart);
+      start.setDate(start.getDate() - 89);
+      return {
+        start,
+        end: now,
+        includeHourly: false,
+        maxPages: 80,
+        isLive: false,
+        freshMs: 15 * 60_000,
+      };
+    }
+
+    case "thisYear": {
+      const start = new Date(now.getFullYear(), 0, 1);
+      return {
+        start,
+        end: now,
+        includeHourly: false,
+        maxPages: 120,
+        isLive: false,
+        freshMs: 30 * 60_000,
+      };
+    }
+
+    case "lastYear": {
+      const start = new Date(now.getFullYear() - 1, 0, 1);
+      const end = new Date(now.getFullYear() - 1, 11, 31, 23, 59, 59, 999);
+      return {
+        start,
+        end,
+        includeHourly: false,
+        maxPages: 120,
+        isLive: false,
+        freshMs: 24 * 60 * 60_000,
+      };
+    }
+
     case "custom":
       // Custom windows are caller-supplied; this function shouldn't be invoked
       // for them. The /api/stats route branches to computeCustomRange instead.

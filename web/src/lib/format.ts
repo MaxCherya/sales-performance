@@ -32,7 +32,66 @@ export function formatRelativeTime(iso: string | null): string {
 export function formatClockTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  // en-GB gives us 24h HH:mm — unambiguous whichever timezone the viewer is in.
+  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
+/**
+ * Short calendar-style date: "Today", "Yesterday", or "Mon 14 Aug" (no year
+ * for anything in the current year). Uses the browser's local time so a
+ * meeting at 11pm UK time is on today, not tomorrow.
+ */
+export function formatDateShort(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const now = new Date();
+  const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+  const today = startOfDay(now);
+  const day = startOfDay(d);
+  const deltaDays = Math.round((today.getTime() - day.getTime()) / 86_400_000);
+  if (deltaDays === 0) return "Today";
+  if (deltaDays === 1) return "Yesterday";
+  if (deltaDays === -1) return "Tomorrow";
+  if (Math.abs(deltaDays) < 7) {
+    return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  }
+  const sameYear = d.getFullYear() === now.getFullYear();
+  return d.toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
+}
+
+/**
+ * Full date + time in a locale-independent order: "14 Aug 2026, 15:42".
+ * Prefer this over toLocaleString() so US-locale browsers don't render dates
+ * as m/d/y and confuse UK-based users.
+ */
+export function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  const now = new Date();
+  const sameYear = d.getFullYear() === now.getFullYear();
+  return d.toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** Local ISO-style key `YYYY-MM-DD` for grouping — respects the viewer's
+ *  timezone so a late-evening meeting doesn't jump to the next day. */
+export function localDayKey(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
 }
 
 export function formatPhone(num: string): string {

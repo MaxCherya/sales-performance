@@ -15,10 +15,16 @@ import {
   getLastSyncTimestamp,
 } from "./sync.js";
 import { autoMatchReps } from "./repMapping.js";
+import { syncMeetingAttendance } from "./attendance.js";
+import { cleanupStaleMeetings } from "./cleanup.js";
 
 const FAST_INTERVAL_MS = 5 * 60_000;
 const SLOW_INTERVAL_MS = 30 * 60_000;
 const EMAIL_INTERVAL_MS = 60 * 60_000;
+// Attendance reports become available ~5 min after a meeting ends. Poll every
+// 10 min so we typically capture attendance within 15 min of a meeting
+// finishing. Batch cap in the sync itself keeps each tick lightweight.
+const ATTENDANCE_INTERVAL_MS = 10 * 60_000;
 
 interface OrgScheduler {
   intervals: NodeJS.Timeout[];
@@ -36,6 +42,7 @@ const orgClients = new Map<string, MicrosoftClient>();
 const inflightFast = new Map<string, Promise<void>>();
 const inflightSlow = new Map<string, Promise<void>>();
 const inflightEmail = new Map<string, Promise<void>>();
+const inflightAttendance = new Map<string, Promise<void>>();
 
 export function invalidateMicrosoftClient(orgId: string): void {
   orgClients.delete(orgId);
@@ -93,6 +100,9 @@ async function runSlowSyncImpl(orgId: string): Promise<void> {
     syncDynamicsSystemUsers(orgId, client),
     syncDynamicsContactsAccountsAndRebuildIndex(orgId, client),
     syncDynamicsLeads(orgId, client),
+    // Prune meetings that vanished from calendars since we last saw them.
+    // Runs on the slow tick — 30-min interval is fine for cleanup.
+    cleanupStaleMeetings(orgId),
   ]);
   for (const r of results) {
     if (r.status === "rejected") {
@@ -115,6 +125,17 @@ async function runEmailSyncImpl(orgId: string): Promise<void> {
   try {
     await syncEmailCounts(orgId, client);
     await recordSyncTimestamp(orgId, "email");
+  } catch (err) {
+    await recordError(orgId, err);
+  }
+}
+
+async function runAttendanceSyncImpl(orgId: string): Promise<void> {
+  const client = await getOrgMicrosoftClient(orgId);
+  if (!client) return;
+  try {
+    await syncMeetingAttendance(orgId, client);
+    await recordSyncTimestamp(orgId, "attendance");
   } catch (err) {
     await recordError(orgId, err);
   }
@@ -147,6 +168,10 @@ async function runSlowSync(orgId: string): Promise<void> {
 
 async function runEmailSync(orgId: string): Promise<void> {
   return dedupe(inflightEmail, orgId, () => runEmailSyncImpl(orgId));
+}
+
+async function runAttendanceSync(orgId: string): Promise<void> {
+  return dedupe(inflightAttendance, orgId, () => runAttendanceSyncImpl(orgId));
 }
 
 async function recordError(orgId: string, err: unknown): Promise<void> {
@@ -202,7 +227,16 @@ export async function startMicrosoftScheduler(orgId: string): Promise<void> {
     setInterval(() => {
       runEmailSync(orgId).catch(() => {});
     }, EMAIL_INTERVAL_MS),
+    setInterval(() => {
+      runAttendanceSync(orgId).catch(() => {});
+    }, ATTENDANCE_INTERVAL_MS),
   ];
+  // Fire attendance sync shortly after boot too — otherwise we wait a full
+  // interval before the first fetch. Meeting sync above needs to run first
+  // (attendance needs trueOrganizerMsId which meeting sync populates).
+  setTimeout(() => {
+    runAttendanceSync(orgId).catch(() => {});
+  }, 30_000);
 
   schedulers.set(orgId, { intervals });
   logger.info({ orgId }, "ms_scheduler_started");
@@ -236,4 +270,6 @@ export function stopAllMicrosoftSchedulers(): void {
 export async function runAllSyncsOnce(orgId: string): Promise<void> {
   await runSlowSync(orgId);
   await Promise.all([runFastSync(orgId), runEmailSync(orgId)]);
+  // Attendance last — depends on meeting sync having populated trueOrganizerMsId.
+  await runAttendanceSync(orgId);
 }

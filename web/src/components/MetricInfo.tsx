@@ -49,7 +49,7 @@ export function MetricInfo({
         <div className="font-semibold text-foreground">{help.title}</div>
         <div className="mt-1 text-muted-foreground">{help.body}</div>
         {help.source && (
-          <div className="mt-2 border-t border-white/5 pt-1.5 text-[10px] uppercase tracking-wider text-muted-foreground/70">
+          <div className="mt-2 border-t border-border/70 pt-1.5 text-[0.68rem] uppercase tracking-[0.14em] text-muted-foreground/70">
             Source: {help.source}
           </div>
         )}

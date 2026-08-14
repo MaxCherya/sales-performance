@@ -54,10 +54,13 @@ export interface CallItem {
 export type TimeRange =
   | "today"
   | "yesterday"
-  | "week"
-  | "month"
+  | "week"       // rolling 7d
+  | "month"      // rolling 30d
+  | "quarter"    // rolling 90d
   | "thisMonth"
   | "lastMonth"
+  | "thisYear"
+  | "lastYear"
   | "custom";
 
 export const RANGE_LABELS: Record<TimeRange, string> = {
@@ -65,8 +68,11 @@ export const RANGE_LABELS: Record<TimeRange, string> = {
   yesterday: "Yesterday",
   week: "Last 7 days",
   month: "Last 30 days",
+  quarter: "Last 90 days",
   thisMonth: "This month",
   lastMonth: "Last month",
+  thisYear: "This year",
+  lastYear: "Last year",
   custom: "Custom range",
 };
 
@@ -76,8 +82,11 @@ export const RANGE_ORDER: Exclude<TimeRange, "custom">[] = [
   "yesterday",
   "week",
   "month",
+  "quarter",
   "thisMonth",
   "lastMonth",
+  "thisYear",
+  "lastYear",
 ];
 
 export const LIVE_RANGES: ReadonlySet<TimeRange> = new Set(["today", "week"]);

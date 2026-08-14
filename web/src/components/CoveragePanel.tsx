@@ -76,7 +76,7 @@ export function CoveragePanel({ range }: { range: TimeRange }) {
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.2, delay: idx * 0.02 }}
-              className="flex flex-col gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-4"
+              className="flex flex-col gap-3 rounded-lg border border-border/70 bg-navy-900/50 p-4"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -113,7 +113,7 @@ export function CoveragePanel({ range }: { range: TimeRange }) {
                     {rep.untouchedAccounts.length} untouched lead
                     {rep.untouchedAccounts.length === 1 ? "" : "s"} (top 10)
                   </summary>
-                  <ul className="mt-2 space-y-1 border-t border-white/5 pt-2">
+                  <ul className="mt-2 space-y-1 border-t border-border/70 pt-2">
                     {rep.untouchedAccounts.map((a) => (
                       <li
                         key={a.id}
@@ -165,8 +165,8 @@ function Cell({
   tone?: "warn";
 }) {
   return (
-    <div className="rounded-md bg-white/[0.03] px-2 py-1.5">
-      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+    <div className="rounded-md bg-navy-800/60 px-2 py-1.5">
+      <div className="text-[0.68rem] uppercase tracking-[0.14em] text-muted-foreground">
         {label}
       </div>
       <div

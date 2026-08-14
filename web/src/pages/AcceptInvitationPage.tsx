@@ -148,7 +148,7 @@ export function AcceptInvitationPage() {
       <Shell>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="flex items-center gap-2 text-base">
+            <CardTitle className="flex items-center gap-2 font-display text-[1.25rem] font-normal tracking-tight">
               <ShieldAlert className="h-4 w-4 text-amber-300" />
               Wrong account
             </CardTitle>
@@ -182,11 +182,11 @@ export function AcceptInvitationPage() {
     return (
       <Shell>
         <Card>
-          <CardContent className="space-y-3 py-8 text-center">
+          <CardContent className="space-y-3 py-10 text-center">
             {accepted ? (
               <>
-                <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-400" />
-                <div className="text-base font-medium">
+                <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-300" />
+                <div className="font-display text-[1.35rem] font-normal tracking-tight text-foreground">
                   Welcome to {invite.organizationName}
                 </div>
                 <p className="text-sm text-muted-foreground">
@@ -195,12 +195,12 @@ export function AcceptInvitationPage() {
               </>
             ) : (
               <>
-                <Loader2 className="mx-auto h-10 w-10 animate-spin text-emerald-400" />
-                <div className="text-base font-medium">
+                <Loader2 className="mx-auto h-10 w-10 animate-spin text-gold-400" />
+                <div className="font-display text-[1.35rem] font-normal tracking-tight text-foreground">
                   Joining {invite.organizationName}…
                 </div>
                 {acceptError && (
-                  <p className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                  <p className="rounded-md border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
                     {acceptError}
                   </p>
                 )}
@@ -272,8 +272,10 @@ function InviteAuth({ invite }: { invite: InvitationLookup }) {
 
   return (
     <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">
+      <div className="gold-rule" />
+      <CardHeader className="pb-2 pt-6">
+        <div className="eyebrow mb-2">Invitation</div>
+        <CardTitle className="font-display text-[1.5rem] font-normal tracking-tight">
           Join {invite.organizationName}
         </CardTitle>
         <p className="text-xs text-muted-foreground">
@@ -282,7 +284,7 @@ function InviteAuth({ invite }: { invite: InvitationLookup }) {
         </p>
       </CardHeader>
       <CardContent>
-        <div className="mb-3 flex items-center gap-1 rounded-lg bg-white/5 p-1">
+        <div className="mb-4 flex items-center gap-1 rounded-md border border-border/70 bg-navy-800/70 p-1">
           {(["signup", "signin"] as const).map((m) => (
             <button
               key={m}
@@ -294,8 +296,8 @@ function InviteAuth({ invite }: { invite: InvitationLookup }) {
               className={cn(
                 "flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
                 mode === m
-                  ? "bg-emerald-500/15 text-emerald-200"
-                  : "text-muted-foreground hover:text-foreground",
+                  ? "border border-gold-500/40 bg-gold-950/40 text-gold-200"
+                  : "border border-transparent text-muted-foreground hover:text-foreground",
               )}
             >
               {m === "signin" ? "I already have an account" : "Create account"}
@@ -336,11 +338,15 @@ function InviteAuth({ invite }: { invite: InvitationLookup }) {
             minLength={mode === "signup" ? 10 : undefined}
           />
           {error && (
-            <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            <div className="rounded-md border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
               {error}
             </div>
           )}
-          <Button type="submit" className="w-full" disabled={submitting}>
+          <Button
+            type="submit"
+            className="w-full border border-gold-400 bg-gold-500 text-navy-950 hover:bg-gold-400"
+            disabled={submitting}
+          >
             {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {mode === "signin" ? "Sign in & join" : "Create account & join"}
           </Button>
@@ -352,16 +358,18 @@ function InviteAuth({ invite }: { invite: InvitationLookup }) {
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3 }}
         className="w-full max-w-md"
       >
-        <div className="mb-6 text-center">
-          <div className="text-2xl font-semibold tracking-tight text-foreground">
-            Sales Performance
+        <div className="mb-8 text-center">
+          <div className="eyebrow mb-3">Sales Performance</div>
+          <div className="gold-rule mx-auto w-32" />
+          <div className="mt-4 font-display text-[2rem] font-normal leading-tight tracking-tight text-foreground">
+            Private Invitation
           </div>
         </div>
         {children}
@@ -373,8 +381,9 @@ function Shell({ children }: { children: React.ReactNode }) {
 function ErrorCard({ title, body }: { title: string; body: string }) {
   return (
     <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="flex items-center gap-2 text-base">
+      <div className="gold-rule" />
+      <CardHeader className="pb-2 pt-6">
+        <CardTitle className="flex items-center gap-2 font-display text-[1.25rem] font-normal tracking-tight">
           <ShieldAlert className="h-4 w-4 text-rose-300" />
           {title}
         </CardTitle>
@@ -428,7 +437,7 @@ function Field({
           minLength={minLength}
           disabled={disabled}
           className={cn(
-            "w-full rounded-md border border-white/10 bg-white/5 px-9 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-emerald-400/40 focus:bg-white/[0.07]",
+            "w-full rounded-md border border-border/70 bg-navy-800/70 px-9 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-gold-500/55 focus:bg-navy-700/70",
             disabled && "cursor-not-allowed opacity-70",
           )}
         />

@@ -103,7 +103,7 @@ export function Leaderboard({ reps }: { reps: RepStats[] }) {
             type="button"
             onClick={() => exportLeaderboardCsv(sorted)}
             title="Download CSV"
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-border/70 bg-navy-800/60 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-navy-800/70 hover:text-foreground"
           >
             <Download className="h-3 w-3" />
             CSV
@@ -118,7 +118,7 @@ export function Leaderboard({ reps }: { reps: RepStats[] }) {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="border-b border-white/5 text-xs uppercase tracking-wider text-muted-foreground">
+              <thead className="border-b border-border/70 text-[0.68rem] uppercase tracking-[0.14em] text-muted-foreground">
                 <tr>
                   <th className="px-5 py-3 text-left font-medium">Rep</th>
                   {COLS.map((c) => (
@@ -164,10 +164,10 @@ export function Leaderboard({ reps }: { reps: RepStats[] }) {
                       transition={{ duration: 0.25, delay: idx * 0.02 }}
                       onClick={() => toggleRep(rep.extId)}
                       className={cn(
-                        "cursor-pointer border-b border-white/5 transition-colors last:border-0",
+                        "cursor-pointer border-b border-border/70 transition-colors last:border-0",
                         isSelected
                           ? "bg-emerald-500/[0.07] hover:bg-emerald-500/[0.10]"
-                          : "hover:bg-white/[0.03]",
+                          : "hover:bg-navy-800/60",
                         dimmed && "opacity-50",
                       )}
                     >
@@ -197,7 +197,7 @@ export function Leaderboard({ reps }: { reps: RepStats[] }) {
                       <td className="px-3 py-3 text-right">
                         <div className="flex flex-col items-end gap-1">
                           <span className="font-semibold tabular-nums text-foreground">{calls}</span>
-                          <div className="h-1 w-20 overflow-hidden rounded-full bg-white/5">
+                          <div className="h-1 w-20 overflow-hidden rounded-full bg-navy-800/70">
                             <div
                               className="h-full rounded-full bg-emerald-400/70"
                               style={{ width: `${Math.max(2, ratio * 100)}%` }}

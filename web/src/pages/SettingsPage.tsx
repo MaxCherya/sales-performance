@@ -29,6 +29,7 @@ export function SettingsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
+        eyebrow="Workspace"
         title="Settings"
         subtitle="Your account, security, and workspace."
       />
@@ -69,7 +70,7 @@ function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
     <input
       {...props}
       className={cn(
-        "w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-emerald-400/40 focus:bg-white/[0.07] disabled:opacity-50",
+        "w-full rounded-md border border-border/70 bg-navy-800/70 px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-gold-500/55 focus:bg-navy-700/70 disabled:opacity-50",
         props.className,
       )}
     />
@@ -88,8 +89,8 @@ function StatusToast({
       className={cn(
         "rounded-md border px-3 py-2 text-xs",
         kind === "success"
-          ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-200"
-          : "border-rose-500/30 bg-rose-500/10 text-rose-200",
+          ? "border-emerald-500/30 bg-emerald-950/40 text-emerald-200"
+          : "border-rose-500/30 bg-rose-950/40 text-rose-200",
       )}
     >
       {children}
@@ -153,8 +154,8 @@ function ProfileCard() {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center gap-2">
-        <UserRound className="h-4 w-4 text-emerald-300" />
-        <CardTitle>Profile</CardTitle>
+        <UserRound className="h-4 w-4 text-gold-300" />
+        <CardTitle className="font-display text-[1.35rem] font-normal tracking-tight">Profile</CardTitle>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="space-y-3">
@@ -244,8 +245,8 @@ function PasswordCard() {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center gap-2">
-        <Lock className="h-4 w-4 text-emerald-300" />
-        <CardTitle>Change password</CardTitle>
+        <Lock className="h-4 w-4 text-gold-300" />
+        <CardTitle className="font-display text-[1.35rem] font-normal tracking-tight">Change password</CardTitle>
       </CardHeader>
       <CardContent>
         <form onSubmit={onSubmit} className="space-y-3">
@@ -285,7 +286,7 @@ function PasswordCard() {
               type="checkbox"
               checked={revokeOthers}
               onChange={(e) => setRevokeOthers(e.target.checked)}
-              className="h-3.5 w-3.5 accent-emerald-500"
+              className="h-3.5 w-3.5 accent-gold-500"
             />
             Sign out other sessions on every device
           </label>
@@ -368,10 +369,10 @@ function TwoFactorCard() {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center gap-2">
-        <ShieldCheck className="h-4 w-4 text-emerald-300" />
-        <CardTitle>Two-factor authentication</CardTitle>
+        <ShieldCheck className="h-4 w-4 text-gold-300" />
+        <CardTitle className="font-display text-[1.35rem] font-normal tracking-tight">Two-factor authentication</CardTitle>
         {enabled && (
-          <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-emerald-200">
+          <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-950/40 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-emerald-200">
             <CheckCircle2 className="h-3 w-3" />
             on
           </span>
@@ -412,8 +413,8 @@ function TwoFactorCard() {
         )}
 
         {step === "verify" && totpUri && (
-          <div className="space-y-3 rounded-xl border border-white/5 bg-white/[0.02] p-4">
-            <div className="text-xs font-semibold uppercase tracking-wider text-emerald-200">
+          <div className="space-y-3 rounded-lg border border-border/70 bg-navy-900/50 p-4">
+            <div className="eyebrow">
               Step 1 — scan in your authenticator
             </div>
             <div className="flex flex-wrap items-center gap-4">
@@ -424,21 +425,21 @@ function TwoFactorCard() {
               />
               <div className="min-w-0 flex-1 space-y-2 text-xs text-muted-foreground">
                 <div>Or paste this URI manually:</div>
-                <code className="block break-all rounded-md bg-black/40 p-2 font-mono text-[11px] text-foreground/80">
+                <code className="block break-all rounded-md bg-navy-950/70 p-2 font-mono text-[11px] text-foreground/80">
                   {totpUri}
                 </code>
               </div>
             </div>
 
             {backupCodes && (
-              <div className="rounded-md border border-amber-400/20 bg-amber-500/[0.05] p-3">
+              <div className="rounded-md border border-amber-500/30 bg-amber-950/40 p-3">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
                   <TriangleAlert className="h-3.5 w-3.5" />
                   Backup codes — save these somewhere safe
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-1 font-mono text-xs text-amber-100 sm:grid-cols-4">
                   {backupCodes.map((c) => (
-                    <code key={c} className="rounded bg-black/30 px-2 py-1">
+                    <code key={c} className="rounded bg-navy-950/70 px-2 py-1">
                       {c}
                     </code>
                   ))}
@@ -450,7 +451,7 @@ function TwoFactorCard() {
               </div>
             )}
 
-            <div className="text-xs font-semibold uppercase tracking-wider text-emerald-200">
+            <div className="eyebrow">
               Step 2 — enter a code from your app
             </div>
             <div className="flex flex-wrap items-end gap-3">
@@ -568,8 +569,8 @@ function PasskeysCard() {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center gap-2">
-        <Fingerprint className="h-4 w-4 text-emerald-300" />
-        <CardTitle>Passkeys</CardTitle>
+        <Fingerprint className="h-4 w-4 text-gold-300" />
+        <CardTitle className="font-display text-[1.35rem] font-normal tracking-tight">Passkeys</CardTitle>
         {data && data.length > 0 && (
           <span className="ml-auto text-xs text-muted-foreground">
             {data.length} registered
@@ -582,7 +583,7 @@ function PasskeysCard() {
           Passkeys are phishing-resistant and skip passwords entirely.
         </p>
 
-        <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3">
+        <div className="rounded-lg border border-border/70 bg-navy-900/50 p-3">
           <div className="flex flex-wrap items-end gap-3">
             <FieldLabel label="Device name (so you can recognise it later)">
               <TextInput
@@ -618,14 +619,14 @@ function PasskeysCard() {
             No passkeys yet. Add one above.
           </div>
         ) : (
-          <ul className="divide-y divide-white/5">
+          <ul className="divide-y divide-border/70">
             {data.map((pk) => (
               <li
                 key={pk.id}
                 className="flex flex-wrap items-center justify-between gap-3 py-3"
               >
                 <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-500/15 text-violet-200 ring-1 ring-violet-400/30">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-gold-500/40 bg-navy-900/60 text-gold-300">
                     <Fingerprint className="h-4 w-4" />
                   </div>
                   <div>
@@ -723,8 +724,8 @@ function OrgCard({ canEdit }: { canEdit: boolean }) {
     return (
       <Card>
         <CardHeader className="flex flex-row items-center gap-2">
-          <Building2 className="h-4 w-4 text-emerald-300" />
-          <CardTitle>Organization</CardTitle>
+          <Building2 className="h-4 w-4 text-gold-300" />
+          <CardTitle className="font-display text-[1.35rem] font-normal tracking-tight">Organization</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="text-xs text-muted-foreground">Loading…</div>
@@ -736,8 +737,8 @@ function OrgCard({ canEdit }: { canEdit: boolean }) {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center gap-2">
-        <Building2 className="h-4 w-4 text-emerald-300" />
-        <CardTitle>Organization</CardTitle>
+        <Building2 className="h-4 w-4 text-gold-300" />
+        <CardTitle className="font-display text-[1.35rem] font-normal tracking-tight">Organization</CardTitle>
         <span className="ml-auto text-xs text-muted-foreground">
           {org._count.members} {org._count.members === 1 ? "member" : "members"}
         </span>
@@ -749,10 +750,10 @@ function OrgCard({ canEdit }: { canEdit: boolean }) {
               <img
                 src={org.logo}
                 alt={org.name}
-                className="h-12 w-12 flex-shrink-0 rounded-xl object-cover ring-1 ring-white/10"
+                className="h-12 w-12 flex-shrink-0 rounded-lg object-cover ring-1 ring-border/70"
               />
             ) : (
-              <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-400/30">
+              <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-lg border border-gold-500/40 bg-navy-900/60 text-gold-300">
                 <Building2 className="h-5 w-5" />
               </div>
             )}
@@ -816,7 +817,7 @@ function OrgCard({ canEdit }: { canEdit: boolean }) {
               onChange={(e) => setCurrency(e.target.value)}
               disabled={!canEdit}
               className={cn(
-                "w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-emerald-400/40 focus:bg-white/[0.07] disabled:opacity-50",
+                "w-full rounded-md border border-border/70 bg-navy-800/70 px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-gold-500/55 focus:bg-navy-700/70 disabled:opacity-50",
               )}
             >
               {CURRENCY_OPTIONS.map((c) => (
@@ -828,7 +829,7 @@ function OrgCard({ canEdit }: { canEdit: boolean }) {
           </FieldLabel>
 
           {!canEdit && (
-            <div className="rounded-md border border-white/5 bg-white/[0.02] px-3 py-2 text-xs text-muted-foreground">
+            <div className="rounded-md border border-border/70 bg-navy-900/50 px-3 py-2 text-xs text-muted-foreground">
               Only the workspace owner can edit organization details.
             </div>
           )}

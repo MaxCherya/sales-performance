@@ -45,8 +45,8 @@ export function DirectionSplitChart({ stats }: { stats: AggregatedStats }) {
             </ResponsiveContainer>
             <div className="grid w-full grid-cols-3 gap-2 text-center text-xs">
               {data.map((d) => (
-                <div key={d.name} className="rounded-md bg-white/5 py-1.5">
-                  <div className="font-semibold tabular-nums text-foreground">{d.value}</div>
+                <div key={d.name} className="rounded-md bg-navy-800/70 py-1.5">
+                  <div className="ledger-num text-[1.85rem] text-foreground">{d.value}</div>
                   <div className="text-muted-foreground">{d.name}</div>
                 </div>
               ))}

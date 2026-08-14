@@ -263,7 +263,7 @@ function MetricRow({
           {metric.formatValue(value, currency)}
         </span>
       </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/5">
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-navy-800/70">
         <div
           className={cn(
             "h-full rounded-full transition-all",
@@ -341,13 +341,12 @@ export function RepComparison({ reps }: { reps: RepStats[] }) {
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.25, delay: idx * 0.04 }}
-              className="flex flex-col gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-4"
+              className="flex flex-col gap-3 rounded-lg border border-border/70 bg-navy-900/50 p-4"
             >
               <div className="flex items-center gap-3">
                 <div
                   className={cn(
-                    "flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-sm font-semibold ring-1",
-                    avatarPalette(rep.extId),
+                    "flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border border-gold-500/30 bg-navy-900/70 text-sm font-semibold text-gold-200",
                   )}
                 >
                   {rep.initials}
@@ -365,11 +364,11 @@ export function RepComparison({ reps }: { reps: RepStats[] }) {
                   return (
                     <div
                       key={section.key}
-                      className="rounded-lg border border-white/5 bg-white/[0.015] p-2.5"
+                      className="rounded-lg border border-border/70 bg-navy-900/50 p-2.5"
                     >
                       <div
                         className={cn(
-                          "mb-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider",
+                          "mb-2 flex items-center gap-1.5 text-[0.68rem] font-semibold uppercase tracking-[0.14em]",
                           section.accent,
                         )}
                       >

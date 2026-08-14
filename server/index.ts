@@ -34,6 +34,8 @@ import { orgRouter } from "./routes/org.js";
 import { microsoftRouter } from "./routes/microsoft.js";
 import { repMappingRouter } from "./routes/repMapping.js";
 import { coverageRouter } from "./routes/coverage.js";
+import { meetingsRouter } from "./routes/meetings.js";
+import { kpisRouter } from "./routes/kpis.js";
 import { startAllMicrosoftSchedulers } from "./integrations/microsoft/poller.js";
 
 const app = express();
@@ -334,6 +336,8 @@ app.use("/api/org", orgRouter);
 app.use("/api/integrations/microsoft", microsoftRouter);
 app.use("/api/rep-mapping", repMappingRouter);
 app.use("/api/coverage", coverageRouter);
+app.use("/api/meetings", meetingsRouter);
+app.use("/api/kpis", kpisRouter);
 
 app.get("/api/stats", readLimiter, requireOrg, async (req, res, next) => {
   try {

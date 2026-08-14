@@ -4,6 +4,8 @@ import { cn } from "@/lib/utils";
 
 export const Tabs = TabsPrimitive.Root;
 
+// Tabs read as a set of ledger dividers. Active tab lifts on a dark navy
+// surface with a thin gold underline.
 export const TabsList = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.List>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
@@ -11,7 +13,7 @@ export const TabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      "inline-flex h-9 items-center justify-center gap-1 rounded-lg border border-white/5 bg-card/60 p-1 text-muted-foreground backdrop-blur-sm",
+      "inline-flex h-9 items-center justify-center gap-1 rounded-md border border-border/70 bg-navy-800/70 p-1 text-muted-foreground",
       className,
     )}
     {...props}
@@ -26,10 +28,11 @@ export const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "inline-flex items-center justify-center whitespace-nowrap rounded-md px-3.5 py-1 text-sm font-medium transition-all",
-      "ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+      "relative inline-flex items-center justify-center whitespace-nowrap rounded-sm px-3.5 py-1 text-[0.8rem] font-medium transition-colors",
+      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/50",
       "disabled:pointer-events-none disabled:opacity-50",
-      "data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow",
+      "data-[state=active]:bg-navy-700/90 data-[state=active]:text-foreground",
+      "data-[state=active]:shadow-[inset_0_-1px_0_0_oklch(0.78_0.095_82/0.70)]",
       className,
     )}
     {...props}
@@ -44,7 +47,7 @@ export const TabsContent = React.forwardRef<
   <TabsPrimitive.Content
     ref={ref}
     className={cn(
-      "mt-4 ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+      "mt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/50",
       className,
     )}
     {...props}

@@ -22,9 +22,9 @@ interface MetricRowProps {
 
 function MetricRow({ icon, label, value, hint }: MetricRowProps) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-white/5 py-2.5 last:border-0">
+    <div className="flex items-center justify-between gap-3 border-b border-border/70 py-2.5 last:border-0">
       <div className="flex min-w-0 items-center gap-2.5">
-        <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-white/5 text-muted-foreground">
+        <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-navy-800/70 text-muted-foreground">
           {icon}
         </span>
         <span className="truncate text-sm text-muted-foreground">{label}</span>
@@ -85,11 +85,10 @@ export function PerformanceDetails({
       </CardHeader>
       <CardContent className="pt-0">
         {singleRep && (
-          <div className="mb-3 flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-3">
+          <div className="mb-3 flex items-center gap-3 rounded-lg border border-border/70 bg-navy-900/50 p-3">
             <div
               className={cn(
-                "flex h-11 w-11 items-center justify-center rounded-full text-sm font-semibold ring-1",
-                avatarPalette(singleRep.extId),
+                "flex h-11 w-11 items-center justify-center rounded-full border border-gold-500/30 bg-navy-900/70 text-sm font-semibold text-gold-200",
               )}
             >
               {singleRep.initials}

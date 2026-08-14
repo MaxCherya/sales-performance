@@ -357,6 +357,240 @@ export function recordingUrl(recordingId: string): string {
   return `/api/calls/recordings/${encodeURIComponent(recordingId)}`;
 }
 
+// ─── KPIs (new dashboard) ────────────────────────────────────────────────────
+
+export interface KpiTotals {
+  calls: number;
+  callTalkSec: number;
+  meetings: number;              // attended
+  meetingsScheduled: number;     // on calendar (not declined)
+  meetingMin: number;            // attended minutes
+  meetingMinScheduled: number;   // scheduled minutes
+  connectRate: number;
+  repsActive: number;
+}
+
+export interface KpiRep {
+  extId: string;
+  msObjectId: string | null;
+  name: string;
+  initials: string;
+  calls: number;
+  callTalkSec: number;
+  meetings: number;              // attended count
+  meetingsScheduled: number;
+  meetingMin: number;
+  meetingMinScheduled: number;
+  attendanceRate: number;
+  connectRate: number;
+}
+
+export interface KpiDataQuality {
+  rcTokenValid: boolean;
+  rcRawCallsCount: number;
+  rcCallCacheAgeMs: number | null;
+  meetingsWithAttendance: number;
+  meetingsTotal: number;
+  attendanceCoveragePct: number;
+}
+
+export interface GroupKpiResponse {
+  group: { id: string; name: string; color: string; memberCount: number };
+  range: string;
+  windowStart: string;
+  windowEnd: string;
+  totals: KpiTotals;
+  leaderboard: KpiRep[];
+  meetingMinBenchmarkPerRep: number;
+  dataQuality: KpiDataQuality;
+}
+
+export async function fetchGroupKpis(
+  groupId: string,
+  range: TimeRange,
+  customStart?: string,
+  customEnd?: string,
+): Promise<GroupKpiResponse> {
+  const params = new URLSearchParams({ group: groupId, range });
+  if (range === "custom" && customStart && customEnd) {
+    params.set("start", customStart);
+    params.set("end", customEnd);
+  }
+  const res = await fetch(`/api/kpis?${params.toString()}`, FETCH_DEFAULTS);
+  return jsonOrThrow<GroupKpiResponse>(res);
+}
+
+export interface LiveMeeting {
+  subject: string | null;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  attendeeCount: number;
+  inMeeting: string[];
+  elapsedMin: number;
+  remainingMin: number;
+}
+
+export async function fetchLiveMeetings(
+  groupId: string,
+): Promise<{ liveMeetings: LiveMeeting[] }> {
+  const params = new URLSearchParams({ group: groupId });
+  const res = await fetch(`/api/kpis/live?${params.toString()}`, FETCH_DEFAULTS);
+  return jsonOrThrow(res);
+}
+
+export interface KpiSeriesResponse {
+  days: string[]; // YYYY-MM-DD, oldest → newest
+  reps: Array<{ extId: string; name: string; series: number[] }>;
+}
+
+export async function fetchKpiSeries(
+  groupId: string,
+  metric: "calls" | "meetings",
+  days = 7,
+): Promise<KpiSeriesResponse> {
+  const params = new URLSearchParams({
+    group: groupId,
+    metric,
+    days: String(days),
+  });
+  const res = await fetch(`/api/kpis/series?${params.toString()}`, FETCH_DEFAULTS);
+  return jsonOrThrow<KpiSeriesResponse>(res);
+}
+
+// ─── meetings ────────────────────────────────────────────────────────────────
+
+export interface MeetingListAttendee {
+  name: string | null;
+  email: string | null;
+  type: string;
+}
+
+export interface MeetingListItem {
+  id: string;
+  organizerObjectId: string;
+  organizerUpn: string;
+  graphEventId: string;
+  subject: string | null;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  attendeeCount: number;
+  attendees: MeetingListAttendee[];
+  hasJoinUrl: boolean;
+  iCalUId: string | null;
+  occurrenceCount: number;
+}
+
+export interface MeetingListResponse {
+  windowStart: string;
+  windowEnd: string;
+  meetings: MeetingListItem[];
+}
+
+export interface MeetingSummaryResponse {
+  range: string;
+  windowStart: string;
+  windowEnd: string;
+  totals: { count: number; durationMinutes: number };
+  organizers: Array<{
+    organizerObjectId: string;
+    organizerUpn: string;
+    displayName: string;
+    count: number;
+    durationMinutes: number;
+  }>;
+}
+
+export interface MeetingAttendee {
+  name: string | null;
+  email: string | null;
+  type: string;
+  isInternal: boolean;
+  crm: {
+    kind: "contact" | "lead";
+    name: string | null;
+    parentName: string | null;
+    dynamicsUrl: string | null;
+  } | null;
+}
+
+export interface MeetingDetailResponse {
+  meeting: MeetingListItem;
+  attendees: MeetingAttendee[];
+  transcriptsEnabled: boolean;
+}
+
+export interface MeetingTranscriptsResponse {
+  onlineMeetingId: string;
+  transcripts: { id: string; createdDateTime: string }[];
+  recordings: { id: string; createdDateTime: string }[];
+}
+
+export async function fetchMeetings(input: {
+  range?: TimeRange;
+  start?: string;
+  end?: string;
+  organizerObjectId?: string;
+  organizerUpn?: string;
+  limit?: number;
+}): Promise<MeetingListResponse> {
+  const params = new URLSearchParams();
+  if (input.range) params.set("range", input.range);
+  if (input.start) params.set("start", input.start);
+  if (input.end) params.set("end", input.end);
+  if (input.organizerObjectId)
+    params.set("organizerObjectId", input.organizerObjectId);
+  if (input.organizerUpn) params.set("organizerUpn", input.organizerUpn);
+  if (input.limit) params.set("limit", String(input.limit));
+  const res = await fetch(`/api/meetings?${params.toString()}`, FETCH_DEFAULTS);
+  return jsonOrThrow<MeetingListResponse>(res);
+}
+
+export async function fetchMeetingSummary(
+  range: TimeRange,
+  customStart?: string | null,
+  customEnd?: string | null,
+): Promise<MeetingSummaryResponse> {
+  const params = new URLSearchParams({ range });
+  if (range === "custom" && customStart && customEnd) {
+    params.set("start", customStart);
+    params.set("end", customEnd);
+  }
+  const res = await fetch(
+    `/api/meetings/summary?${params.toString()}`,
+    FETCH_DEFAULTS,
+  );
+  return jsonOrThrow<MeetingSummaryResponse>(res);
+}
+
+export async function fetchMeetingDetail(
+  id: string,
+): Promise<MeetingDetailResponse> {
+  const res = await fetch(
+    `/api/meetings/${encodeURIComponent(id)}`,
+    FETCH_DEFAULTS,
+  );
+  return jsonOrThrow<MeetingDetailResponse>(res);
+}
+
+export async function fetchMeetingTranscripts(
+  id: string,
+): Promise<MeetingTranscriptsResponse> {
+  const res = await fetch(
+    `/api/meetings/${encodeURIComponent(id)}/transcripts`,
+    FETCH_DEFAULTS,
+  );
+  return jsonOrThrow<MeetingTranscriptsResponse>(res);
+}
+
+export function meetingTranscriptContentUrl(
+  meetingId: string,
+  transcriptId: string,
+): string {
+  return `/api/meetings/${encodeURIComponent(meetingId)}/transcripts/${encodeURIComponent(transcriptId)}`;
+}
+
 // ─── org ─────────────────────────────────────────────────────────────────────
 
 export interface OrgInfo {
@@ -475,6 +709,8 @@ export interface RepMappingRow {
   email: string | null;
   rcExtId: string | null;
   msObjectId: string | null;
+  msObjectIdAliases: string[];
+  retiredRcExtIds: string[];
   dynamicsSystemUserId: string | null;
   autoMatched: boolean;
 }
@@ -497,6 +733,8 @@ export async function updateRepMapping(
     displayName: string;
     rcExtId: string | null;
     msObjectId: string | null;
+    msObjectIdAliases: string[];
+    retiredRcExtIds: string[];
     dynamicsSystemUserId: string | null;
   }>,
 ): Promise<{ mapping: RepMappingRow }> {

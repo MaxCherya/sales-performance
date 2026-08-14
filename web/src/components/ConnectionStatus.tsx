@@ -55,7 +55,7 @@ export function ConnectionStatus({
         : "bg-rose-500";
 
   return (
-    <div className="inline-flex items-center gap-2 rounded-full border border-white/5 bg-card/60 px-3 py-1.5 text-xs text-muted-foreground backdrop-blur-sm">
+    <div className="surface-card inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs text-muted-foreground">
       <span className="relative flex h-2 w-2">
         <span
           className={cn(

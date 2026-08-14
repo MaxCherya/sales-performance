@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: sales-performance-postgres
     restart: unless-stopped
     environment:
@@ -10,7 +10,9 @@ services:
     ports:
       - "15433:5432"
     volumes:
-      - sales-performance-pgdata:/var/lib/postgresql/data
+      # pg18 changed the mount convention — parent dir, not /data. See
+      # https://github.com/docker-library/postgres/pull/1259
+      - sales-performance-pgdata:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sales -d sales_performance"]
       interval: 5s

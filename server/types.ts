@@ -113,10 +113,13 @@ export interface CallItem {
 export type TimeRange =
   | "today"
   | "yesterday"
-  | "week"
-  | "month"
+  | "week"       // rolling 7 days
+  | "month"      // rolling 30 days
+  | "quarter"    // rolling 90 days
   | "thisMonth"
   | "lastMonth"
+  | "thisYear"   // Jan 1 → now
+  | "lastYear"   // Jan 1 → Dec 31 prev year
   | "custom";
 
 export const ALL_RANGES: TimeRange[] = [

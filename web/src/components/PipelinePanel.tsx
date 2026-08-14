@@ -46,14 +46,14 @@ export function PipelinePanel({ pipeline }: { pipeline: PipelineSummary }) {
 
         {pipeline.topOpen.length > 0 && (
           <div className="mt-4">
-            <div className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            <div className="eyebrow mb-2">
               Top open opportunities
             </div>
-            <div className="overflow-hidden rounded-xl border border-white/5">
+            <div className="overflow-hidden rounded-lg border border-border/70">
               <table className="w-full text-sm">
                 <tbody>
                   {pipeline.topOpen.map((o) => (
-                    <tr key={o.id} className="border-b border-white/5 last:border-0">
+                    <tr key={o.id} className="border-b border-border/70 last:border-0">
                       <td className="px-3 py-2.5">
                         <div className="font-medium text-foreground">{o.name}</div>
                         <div className="text-[11px] text-muted-foreground">
@@ -90,12 +90,12 @@ function Tile({
   accent: string;
 }) {
   return (
-    <div className="flex flex-col gap-1 rounded-xl border border-white/5 bg-white/[0.02] p-3">
+    <div className="flex flex-col gap-1 rounded-lg border border-border/70 bg-navy-900/50 p-3">
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <span className={`rounded-md p-1 ring-1 ${accent}`}>{icon}</span>
         {label}
       </div>
-      <div className="text-xl font-semibold tabular-nums text-foreground">{value}</div>
+      <div className="ledger-num text-[1.85rem] text-foreground">{value}</div>
       <div className="text-[11px] text-muted-foreground">{sub}</div>
     </div>
   );

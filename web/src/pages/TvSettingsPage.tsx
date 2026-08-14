@@ -27,12 +27,12 @@ import { cn } from "@/lib/utils";
 import { PageHeader } from "./IntegrationsPage";
 
 const GROUP_TONE: Record<GroupColor, string> = {
-  emerald: "bg-emerald-500/15 text-emerald-200 border-emerald-400/20",
-  violet: "bg-violet-500/15 text-violet-200 border-violet-400/20",
-  amber: "bg-amber-500/15 text-amber-200 border-amber-400/20",
-  sky: "bg-sky-500/15 text-sky-200 border-sky-400/20",
-  rose: "bg-rose-500/15 text-rose-200 border-rose-400/20",
-  teal: "bg-teal-500/15 text-teal-200 border-teal-400/20",
+  emerald: "bg-emerald-950/40 text-emerald-200 border-emerald-500/30",
+  violet: "bg-violet-950/40 text-violet-200 border-violet-500/30",
+  amber: "bg-amber-950/40 text-amber-200 border-amber-500/30",
+  sky: "bg-sky-950/40 text-sky-200 border-sky-500/30",
+  rose: "bg-rose-950/40 text-rose-200 border-rose-500/30",
+  teal: "bg-teal-950/40 text-teal-200 border-teal-500/30",
 };
 
 export function TvSettingsPage() {
@@ -60,6 +60,7 @@ export function TvSettingsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
+        eyebrow="Workspace"
         title="TV Mode"
         subtitle="Generate share links to display this dashboard on an office TV. No login required for the TV — links can be revoked anytime."
         actions={
@@ -73,26 +74,26 @@ export function TvSettingsPage() {
       />
 
       {!isAdmin && (
-        <div className="rounded-xl border border-amber-400/20 bg-amber-500/[0.05] px-4 py-3 text-sm text-amber-200">
+        <div className="rounded-lg border border-amber-500/30 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">
           Only owners and admins can manage TV links.
         </div>
       )}
 
       <Card>
         <CardHeader className="flex flex-row items-center gap-2">
-          <Tv className="h-4 w-4 text-emerald-300" />
-          <CardTitle>Active links</CardTitle>
+          <Tv className="h-4 w-4 text-gold-300" />
+          <CardTitle className="font-display text-[1.35rem] font-normal tracking-tight">Active links</CardTitle>
         </CardHeader>
         <CardContent>
           {isLoading ? (
             <div className="text-xs text-muted-foreground">Loading…</div>
           ) : !data?.tokens.length ? (
-            <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] p-6 text-center text-sm text-muted-foreground">
+            <div className="rounded-lg border border-dashed border-border/70 bg-navy-900/50 p-6 text-center text-sm text-muted-foreground">
               No TV links yet. Create one to display this dashboard on a
               shared screen.
             </div>
           ) : (
-            <div className="divide-y divide-white/5">
+            <div className="divide-y divide-border/70">
               {data.tokens.map((t) => (
                 <TokenRow
                   key={t.id}
@@ -152,12 +153,12 @@ function TokenRow({
         <div className="flex items-center gap-2">
           <div className="text-sm font-medium text-foreground">{token.name}</div>
           {isRevoked && (
-            <span className="rounded-full border border-rose-400/20 bg-rose-500/10 px-2 py-0.5 text-[10px] uppercase tracking-wider text-rose-200">
+            <span className="rounded-full border border-rose-500/30 bg-rose-950/40 px-2 py-0.5 text-[10px] uppercase tracking-[0.14em] text-rose-200">
               revoked
             </span>
           )}
           {isExpired && !isRevoked && (
-            <span className="rounded-full border border-amber-400/20 bg-amber-500/10 px-2 py-0.5 text-[10px] uppercase tracking-wider text-amber-200">
+            <span className="rounded-full border border-amber-500/30 bg-amber-950/40 px-2 py-0.5 text-[10px] uppercase tracking-[0.14em] text-amber-200">
               expired
             </span>
           )}
@@ -174,7 +175,7 @@ function TokenRow({
                 return (
                   <span
                     key={id}
-                    className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-muted-foreground"
+                    className="rounded-full border border-border/70 bg-navy-800/70 px-2 py-0.5 text-[10px] text-muted-foreground"
                   >
                     deleted group
                   </span>
@@ -215,7 +216,7 @@ function TokenRow({
           <Button variant="outline" size="sm" onClick={copy}>
             {copied ? (
               <>
-                <Check className="mr-1 h-3 w-3 text-emerald-300" />
+                <Check className="mr-1 h-3 w-3 text-emerald-200" />
                 Copied
               </>
             ) : (
@@ -229,7 +230,7 @@ function TokenRow({
             href={url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-8 items-center gap-1 rounded-md border border-white/10 bg-white/5 px-3 text-xs font-medium text-foreground/85 transition-colors hover:bg-white/10"
+            className="inline-flex h-8 items-center gap-1 rounded-md border border-gold-500/25 bg-navy-800/70 px-3 text-xs font-medium text-foreground transition-colors hover:border-gold-500/55 hover:bg-navy-700/80 hover:text-gold-100"
           >
             <ExternalLink className="h-3 w-3" />
             Open
@@ -315,7 +316,7 @@ function CreateTokenModal({
   return (
     <>
       <motion.div
-        className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
+        className="fixed inset-0 z-40 bg-navy-950/80 backdrop-blur-md"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -329,16 +330,16 @@ function CreateTokenModal({
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-md rounded-2xl border border-white/10 bg-card/95 p-5 shadow-2xl backdrop-blur-xl"
+          className="surface-elevated w-full max-w-md rounded-lg border border-border/70 p-5"
         >
-          <div className="mb-4 flex items-center justify-between">
-            <div className="text-sm font-semibold text-foreground">
+          <div className="mb-4 flex items-center justify-between border-b border-border/60 pb-3">
+            <div className="font-display text-[1.15rem] font-normal tracking-tight text-foreground">
               {created ? "TV link ready" : "Create TV link"}
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md p-1 text-muted-foreground hover:bg-white/5 hover:text-foreground"
+              className="rounded-md p-1 text-muted-foreground hover:bg-navy-800/70 hover:text-foreground"
             >
               <X className="h-4 w-4" />
             </button>
@@ -350,8 +351,8 @@ function CreateTokenModal({
                 Open this URL on the TV. Anyone with the link can view your
                 dashboard until the link is revoked.
               </div>
-              <div className="rounded-md border border-white/10 bg-white/5 p-3">
-                <code className="block break-all font-mono text-xs text-emerald-200">
+              <div className="rounded-md border border-border/70 bg-navy-800/70 p-3">
+                <code className="block break-all font-mono text-xs text-gold-200">
                   {url}
                 </code>
               </div>
@@ -379,7 +380,7 @@ function CreateTokenModal({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Main office TV"
-                  className="w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-emerald-400/40"
+                  className="w-full rounded-md border border-border/70 bg-navy-800/70 px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-gold-500/55"
                 />
               </label>
               <label className="block">
@@ -392,7 +393,7 @@ function CreateTokenModal({
                     const v = e.target.value;
                     setExpiresInDays(v === "" ? "" : Number(v));
                   }}
-                  className="w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-foreground outline-none focus:border-emerald-400/40"
+                  className="w-full rounded-md border border-border/70 bg-navy-800/70 px-3 py-2 text-sm text-foreground outline-none focus:border-gold-500/55"
                 >
                   <option value="30">30 days</option>
                   <option value="90">90 days</option>
@@ -406,7 +407,7 @@ function CreateTokenModal({
                 <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
                   Who shows up on this TV?
                 </span>
-                <div className="flex gap-1 rounded-lg bg-white/5 p-1 text-xs">
+                <div className="flex gap-1 rounded-md border border-border/70 bg-navy-800/70 p-1 text-xs">
                   {(
                     [
                       { v: "all", label: "Whole team" },
@@ -420,8 +421,8 @@ function CreateTokenModal({
                       className={cn(
                         "flex-1 rounded-md px-3 py-1.5 font-medium transition-colors",
                         scope === opt.v
-                          ? "bg-emerald-500/15 text-emerald-200"
-                          : "text-muted-foreground hover:text-foreground",
+                          ? "border border-gold-500/40 bg-gold-950/40 text-gold-200"
+                          : "border border-transparent text-muted-foreground hover:text-foreground",
                       )}
                     >
                       {opt.label}
@@ -430,7 +431,7 @@ function CreateTokenModal({
                 </div>
 
                 {scope === "groups" && (
-                  <div className="mt-2 space-y-1.5 rounded-lg border border-white/5 bg-white/[0.02] p-2">
+                  <div className="mt-2 space-y-1.5 rounded-md border border-border/70 bg-navy-900/50 p-2">
                     {groups.length === 0 ? (
                       <div className="px-2 py-3 text-center text-[11px] text-muted-foreground">
                         No groups defined yet. Create groups on the dashboard
@@ -448,14 +449,14 @@ function CreateTokenModal({
                               "flex w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-left text-xs transition-colors",
                               selected
                                 ? GROUP_TONE[g.color]
-                                : "border-white/5 bg-white/[0.02] text-foreground/80 hover:bg-white/5",
+                                : "border-border/70 bg-navy-800/60 text-foreground/80 hover:bg-navy-700/70",
                             )}
                           >
                             <span className="flex items-center gap-2">
                               <span
                                 className={cn(
                                   "h-2 w-2 rounded-full",
-                                  selected ? "bg-current" : "bg-white/30",
+                                  selected ? "bg-current" : "bg-muted-foreground/40",
                                 )}
                               />
                               <span className="font-medium">{g.name}</span>
@@ -473,7 +474,7 @@ function CreateTokenModal({
                 )}
               </div>
               {error && (
-                <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                <div className="rounded-md border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
                   {error}
                 </div>
               )}

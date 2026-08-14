@@ -33,7 +33,7 @@ export function SelectionChips({ allReps }: { allReps: RepStats[] }) {
       initial={{ opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -4 }}
-      className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-400/20 bg-emerald-500/[0.04] px-3 py-2.5"
+      className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-400/20 bg-emerald-500/[0.04] px-3 py-2.5"
     >
       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-300">
         <Filter className="h-3.5 w-3.5" />
@@ -63,7 +63,7 @@ export function SelectionChips({ allReps }: { allReps: RepStats[] }) {
       <button
         type="button"
         onClick={clearSelection}
-        className="ml-auto rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
+        className="ml-auto rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-navy-800/70 hover:text-foreground"
       >
         Clear all
       </button>

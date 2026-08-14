@@ -57,6 +57,14 @@ const envSchema = z.object({
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).optional(),
   ALLOWED_ORIGINS: z.string().optional(),
 
+  // Wave-2 kill switch for Teams meeting transcripts + recordings. Off by
+  // default so the feature stays behind a flag until the tenant admin has
+  // (a) admin-consented OnlineMeetingTranscript.Read.All /
+  //     OnlineMeetingRecording.Read.All, and
+  // (b) granted the Teams Application Access Policy for this app.
+  // The transcript route returns 503 when this is false regardless of scopes.
+  MS_TRANSCRIPTS_ENABLED: booleanString.optional().default(false),
+
   ENCRYPTION_KEY: encryptionKeySchema,
 });
 

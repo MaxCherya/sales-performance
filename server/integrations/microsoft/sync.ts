@@ -137,8 +137,24 @@ export async function syncMeetings(
 
     const users = await prisma.microsoftUser.findMany({
       where: { organizationId: orgId, isEnabled: true },
-      select: { msObjectId: true, upn: true },
+      select: { msObjectId: true, upn: true, mail: true },
     });
+
+    // Build email → msObjectId lookup so we can attribute meeting ATTENDANCE
+    // to a rep even when the attendee is invited by their mail alias rather
+    // than their UPN. Both mail and upn are lowercased for case-insensitive
+    // matching against invitee addresses from Graph.
+    const emailToObjectId = new Map<string, string>();
+    const orgDomains = new Set<string>();
+    for (const u of users) {
+      if (u.upn) {
+        const upnLc = u.upn.toLowerCase();
+        emailToObjectId.set(upnLc, u.msObjectId);
+        const domain = upnLc.split("@")[1];
+        if (domain) orgDomains.add(domain);
+      }
+      if (u.mail) emailToObjectId.set(u.mail.toLowerCase(), u.msObjectId);
+    }
 
     let total = 0;
     for (const u of users) {
@@ -151,12 +167,59 @@ export async function syncMeetings(
       if (events.length === 0) continue;
 
       for (const e of events) {
+        // Data hygiene: skip events that shouldn't count as meetings.
+        // - isCancelled: organizer or attendee marked cancelled, still
+        //   returned by calendarView but is not a real meeting.
+        // - isAllDay: vacation/OOO/day-off placeholders.
+        // - showAs=free: personal reminders / informational events.
+        // - !isOnlineMeeting: (existing filter in listMeetingsForUser, but
+        //   double-check here since fetch might change semantics later).
+        if (e.isCancelled === true) continue;
+        if (e.isAllDay === true) continue;
+        if (e.showAs === "free") continue;
         const start = new Date(e.start.dateTime + "Z");
         const end = new Date(e.end.dateTime + "Z");
         const durationMin = Math.max(
           0,
           Math.round((end.getTime() - start.getTime()) / 60_000),
         );
+        // Additional guard against ludicrous durations. Anything longer than
+        // 8 hours is almost certainly an all-day/misclassified event that
+        // slipped through the isAllDay check.
+        if (durationMin <= 0 || durationMin > 8 * 60) continue;
+        // Flatten attendees: name, email, required/optional, response, and
+        // resolved msObjectId (populated when the invitee matches a tenant
+        // user). The msObjectId is what KPI aggregation uses to attribute
+        // "meeting attended" to a specific rep. Raw Graph payload dropped —
+        // we only persist what powers the UI / aggregation.
+        const attendees = (e.attendees ?? []).map((a) => {
+          const email = a.emailAddress?.address ?? null;
+          const emailLc = email?.toLowerCase() ?? null;
+          return {
+            name: a.emailAddress?.name ?? null,
+            email,
+            type: a.type ?? "required",
+            response: a.status?.response ?? "none",
+            msObjectId: emailLc ? emailToObjectId.get(emailLc) ?? null : null,
+          };
+        });
+        // "External" = has at least one attendee whose email domain is NOT
+        // one of the tenant's user domains. Fires KPI classification later.
+        const hasExternalAttendee = attendees.some((a) => {
+          if (!a.email) return false;
+          const domain = a.email.toLowerCase().split("@")[1];
+          return !!domain && !orgDomains.has(domain);
+        });
+        const joinWebUrl = e.onlineMeeting?.joinUrl ?? null;
+        const iCalUId = e.iCalUId ?? null;
+        // Resolve the TRUE organizer from Graph's event.organizer field to
+        // their internal msObjectId (so attendance sync can call
+        // /users/{trueOrganizer}/onlineMeetings/... which requires the meeting
+        // owner). Null when the organizer isn't in our tenant.
+        const trueOrganizerEmail = e.organizer?.emailAddress?.address?.toLowerCase() ?? null;
+        const trueOrganizerMsId = trueOrganizerEmail
+          ? emailToObjectId.get(trueOrganizerEmail) ?? null
+          : null;
         try {
           await prisma.microsoftMeeting.upsert({
             where: {
@@ -175,7 +238,12 @@ export async function syncMeetings(
               startTime: start,
               endTime: end,
               durationMinutes: durationMin,
-              attendeeCount: e.attendees?.length ?? 0,
+              attendeeCount: attendees.length,
+              attendees: attendees as unknown as Prisma.InputJsonValue,
+              joinWebUrl,
+              iCalUId,
+              hasExternalAttendee,
+              trueOrganizerMsId,
               isOnlineMeeting: true,
             },
             update: {
@@ -183,8 +251,16 @@ export async function syncMeetings(
               startTime: start,
               endTime: end,
               durationMinutes: durationMin,
-              attendeeCount: e.attendees?.length ?? 0,
+              attendeeCount: attendees.length,
+              attendees: attendees as unknown as Prisma.InputJsonValue,
+              joinWebUrl,
+              iCalUId,
+              hasExternalAttendee,
+              trueOrganizerMsId,
               syncedAt: new Date(),
+              // Confirm the meeting is still on this user's calendar; the
+              // stale-cleanup job uses this to prune deleted meetings.
+              lastSeenAt: new Date(),
             },
           });
           total += 1;

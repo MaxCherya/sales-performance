@@ -25,6 +25,15 @@ const SettingsPage = lazy(() =>
 const TeamPage = lazy(() =>
   import("./pages/TeamPage").then((m) => ({ default: m.TeamPage })),
 );
+const MeetingsPage = lazy(() =>
+  import("./pages/MeetingsPage").then((m) => ({ default: m.MeetingsPage })),
+);
+const GroupsPage = lazy(() =>
+  import("./pages/GroupsPage").then((m) => ({ default: m.GroupsPage })),
+);
+const ActivityPage = lazy(() =>
+  import("./pages/ActivityPage").then((m) => ({ default: m.ActivityPage })),
+);
 const TvSettingsPage = lazy(() =>
   import("./pages/TvSettingsPage").then((m) => ({ default: m.TvSettingsPage })),
 );
@@ -78,13 +87,15 @@ function AuthGate() {
   if (!meQuery.data.orgId) {
     return (
       <div className="flex min-h-screen items-center justify-center px-4">
-        <div className="max-w-md rounded-xl border border-amber-400/20 bg-amber-500/[0.04] p-6 text-center">
-          <div className="text-base font-semibold text-amber-200">
-            No organization yet
+        <div className="surface-elevated max-w-md rounded-lg border border-gold-500/30 p-8 text-center">
+          <div className="gold-rule mb-5 w-full" />
+          <div className="eyebrow">Access required</div>
+          <div className="mt-3 font-display text-xl font-normal tracking-tight text-foreground">
+            No workspace assigned
           </div>
-          <div className="mt-2 text-sm text-amber-200/70">
-            Your account isn't linked to a workspace. Ask an admin for an
-            invitation, or contact support.
+          <div className="mt-2 text-sm text-muted-foreground">
+            Your account isn't linked to a workspace yet. Ask an administrator
+            for an invitation, or contact support.
           </div>
         </div>
       </div>
@@ -96,6 +107,9 @@ function AuthGate() {
       <Route element={<AppLayout />}>
         <Route index element={<DashboardPage />} />
         <Route path="team" element={<TeamPage />} />
+        <Route path="meetings" element={<MeetingsPage />} />
+        <Route path="activity" element={<ActivityPage />} />
+        <Route path="groups" element={<GroupsPage />} />
         <Route path="integrations" element={<IntegrationsPage />} />
         <Route path="rep-mapping" element={<RepMappingPage />} />
         <Route path="tv" element={<TvSettingsPage />} />

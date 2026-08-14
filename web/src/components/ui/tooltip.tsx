@@ -15,7 +15,7 @@ export function TooltipContent({
       <TooltipPrimitive.Content
         sideOffset={sideOffset}
         className={cn(
-          "z-50 max-w-xs rounded-lg border border-white/10 bg-card/95 px-3 py-2 text-xs text-foreground shadow-xl backdrop-blur-xl",
+          "surface-elevated z-50 max-w-xs rounded-md border border-border/80 px-3 py-2 text-xs leading-snug text-foreground/95",
           "data-[state=delayed-open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=delayed-open]:fade-in-0",
           className,
         )}

@@ -31,12 +31,13 @@ export function IntegrationsPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
-        title="Integrations"
+        eyebrow="Integrations"
+        title="External Systems"
         subtitle="Connect external systems. Tokens are encrypted with AES-256-GCM at rest."
       />
 
       {!isAdmin && (
-        <div className="rounded-xl border border-amber-400/20 bg-amber-500/[0.05] px-4 py-3 text-sm text-amber-200">
+        <div className="rounded-lg border border-amber-500/30 bg-amber-950/40 px-4 py-3 text-sm text-amber-200">
           You need owner or admin access to change integrations.
         </div>
       )}
@@ -51,15 +52,18 @@ export function PageHeader({
   title,
   subtitle,
   actions,
+  eyebrow,
 }: {
   title: string;
   subtitle?: string;
   actions?: React.ReactNode;
+  eyebrow?: string;
 }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3">
+    <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border/60 pb-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
+        {eyebrow && <div className="eyebrow mb-2">{eyebrow}</div>}
+        <h1 className="font-display text-[2rem] font-normal leading-tight tracking-tight text-foreground">
           {title}
         </h1>
         {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
@@ -91,14 +95,16 @@ function RingCentralCard({ readOnly }: { readOnly: boolean }) {
     },
   });
 
+  const connected = rc?.status === "CONNECTED";
+
   return (
-    <Card>
+    <Card className={cn(connected && "border-emerald-500/30 bg-emerald-950/30")}>
       <CardHeader className="flex flex-row items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 ring-1 ring-emerald-400/30">
-          <PlugZap className="h-5 w-5 text-emerald-300" />
+        <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-gold-500/40 bg-navy-900/60">
+          <PlugZap className="h-5 w-5 text-gold-300" />
         </div>
         <div className="flex-1">
-          <CardTitle>RingCentral</CardTitle>
+          <CardTitle className="font-display text-[1.05rem] font-normal tracking-tight">RingCentral</CardTitle>
           <p className="mt-0.5 text-xs text-muted-foreground">
             JWT bearer auth · Heavy tier (10 req/min)
           </p>
@@ -121,7 +127,7 @@ function RingCentralCard({ readOnly }: { readOnly: boolean }) {
         )}
 
         {disconnectMut.error && (
-          <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+          <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
             {disconnectMut.error instanceof Error
               ? disconnectMut.error.message
               : "Disconnect failed"}
@@ -135,7 +141,7 @@ function RingCentralCard({ readOnly }: { readOnly: boolean }) {
 function StatusBadge({ status }: { status: IntegrationRow["status"] }) {
   if (status === "CONNECTED") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/20 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-emerald-200">
+      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-950/40 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-emerald-200">
         <CheckCircle2 className="h-3 w-3" />
         connected
       </span>
@@ -143,14 +149,14 @@ function StatusBadge({ status }: { status: IntegrationRow["status"] }) {
   }
   if (status === "ERROR") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/20 bg-rose-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-rose-200">
+      <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/30 bg-rose-950/40 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-rose-200">
         <AlertTriangle className="h-3 w-3" />
         error
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+    <span className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-navy-800/70 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
       disconnected
     </span>
   );
@@ -171,24 +177,24 @@ function ConnectedView({
 }) {
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-4 text-xs">
+      <div className="grid grid-cols-2 gap-3 rounded-lg border border-border/70 bg-navy-900/50 p-4 text-xs">
         <div>
-          <div className="text-muted-foreground">Last sync</div>
-          <div className="mt-0.5 font-medium text-foreground">
+          <div className="eyebrow">Last sync</div>
+          <div className="mt-1 font-medium text-foreground">
             {integration.lastSyncedAt
               ? new Date(integration.lastSyncedAt).toLocaleString()
               : "—"}
           </div>
         </div>
         <div>
-          <div className="text-muted-foreground">Connected on</div>
-          <div className="mt-0.5 font-medium text-foreground">
+          <div className="eyebrow">Connected on</div>
+          <div className="mt-1 font-medium text-foreground">
             {new Date(integration.createdAt).toLocaleDateString()}
           </div>
         </div>
       </div>
       {integration.lastError && (
-        <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+        <div className="rounded-md border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
           Last error: {integration.lastError}
         </div>
       )}
@@ -283,7 +289,7 @@ function ConnectForm({
       />
 
       {error && (
-        <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+        <div className="rounded-md border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
           {error}
         </div>
       )}
@@ -338,7 +344,7 @@ function Field({
           placeholder={placeholder}
           rows={3}
           className={cn(
-            "w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 font-mono text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-emerald-400/40 focus:bg-white/[0.07] disabled:opacity-50",
+            "w-full rounded-md border border-border/70 bg-navy-800/70 px-3 py-2 font-mono text-xs text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-gold-500/55 focus:bg-navy-700/70 disabled:opacity-50",
           )}
         />
       ) : (
@@ -351,7 +357,7 @@ function Field({
           placeholder={placeholder}
           autoComplete="off"
           spellCheck={false}
-          className="w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-emerald-400/40 focus:bg-white/[0.07] disabled:opacity-50"
+          className="w-full rounded-md border border-border/70 bg-navy-800/70 px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-gold-500/55 focus:bg-navy-700/70 disabled:opacity-50"
         />
       )}
     </label>
@@ -391,14 +397,16 @@ function MicrosoftCard({ readOnly }: { readOnly: boolean }) {
     },
   });
 
+  const connected = ms?.status === "CONNECTED";
+
   return (
-    <Card>
+    <Card className={cn(connected && "border-emerald-500/30 bg-emerald-950/30")}>
       <CardHeader className="flex flex-row items-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 ring-1 ring-sky-400/30">
-          <PlugZap className="h-5 w-5 text-sky-300" />
+        <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-gold-500/40 bg-navy-900/60">
+          <PlugZap className="h-5 w-5 text-gold-300" />
         </div>
         <div className="flex-1">
-          <CardTitle>Microsoft 365 + Dynamics</CardTitle>
+          <CardTitle className="font-display text-[1.05rem] font-normal tracking-tight">Microsoft 365 + Dynamics</CardTitle>
           <p className="mt-0.5 text-xs text-muted-foreground">
             App-only · meetings, email counts, CRM activities &amp; pipeline
           </p>
@@ -423,7 +431,7 @@ function MicrosoftCard({ readOnly }: { readOnly: boolean }) {
         )}
 
         {disconnectMut.error && (
-          <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+          <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
             {disconnectMut.error instanceof Error
               ? disconnectMut.error.message
               : "Disconnect failed"}
@@ -455,31 +463,31 @@ function MicrosoftConnectedView({
   const lastSync = i.metadata.lastSync ?? {};
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-4 text-xs sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 rounded-lg border border-border/70 bg-navy-900/50 p-4 text-xs sm:grid-cols-3">
         <div>
-          <div className="text-muted-foreground">Dynamics URL</div>
+          <div className="eyebrow">Dynamics URL</div>
           <div
-            className="mt-0.5 truncate font-medium text-foreground"
+            className="mt-1 truncate font-medium text-foreground"
             title={String(i.metadata.dynamicsUrl ?? "")}
           >
             {(i.metadata.dynamicsUrl as string | undefined)?.replace(/^https?:\/\//, "") ?? "—"}
           </div>
         </div>
         <div>
-          <div className="text-muted-foreground">Last sync</div>
-          <div className="mt-0.5 font-medium text-foreground">
+          <div className="eyebrow">Last sync</div>
+          <div className="mt-1 font-medium text-foreground">
             {i.lastSyncedAt ? new Date(i.lastSyncedAt).toLocaleString() : "—"}
           </div>
         </div>
         <div>
-          <div className="text-muted-foreground">Connected on</div>
-          <div className="mt-0.5 font-medium text-foreground">
+          <div className="eyebrow">Connected on</div>
+          <div className="mt-1 font-medium text-foreground">
             {new Date(i.createdAt).toLocaleDateString()}
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-4 text-xs sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 rounded-lg border border-border/70 bg-navy-900/50 p-4 text-xs sm:grid-cols-3 lg:grid-cols-5">
         <Stat label="Users" value={status.counts.microsoftUsers} />
         <Stat label="Meetings" value={status.counts.meetings} />
         <Stat label="Email days" value={status.counts.emailDays} />
@@ -492,9 +500,9 @@ function MicrosoftConnectedView({
       </div>
 
       {Object.keys(lastSync).length > 0 && (
-        <div className="rounded-xl border border-white/5 bg-white/[0.02] p-3 text-[11px] text-muted-foreground">
-          <div className="font-medium text-foreground/80">Sync timestamps</div>
-          <div className="mt-1 grid grid-cols-3 gap-x-3 gap-y-0.5">
+        <div className="rounded-lg border border-border/70 bg-navy-900/50 p-3 text-[11px] text-muted-foreground">
+          <div className="eyebrow">Sync timestamps</div>
+          <div className="mt-1.5 grid grid-cols-3 gap-x-3 gap-y-0.5">
             {Object.entries(lastSync).map(([key, value]) => (
               <div key={key}>
                 <span className="text-muted-foreground/70">{key}:</span>{" "}
@@ -508,7 +516,7 @@ function MicrosoftConnectedView({
       )}
 
       {i.lastError && (
-        <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+        <div className="rounded-md border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
           Last error: {i.lastError}
         </div>
       )}
@@ -545,8 +553,8 @@ function MicrosoftConnectedView({
 function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div>
-      <div className="text-muted-foreground">{label}</div>
-      <div className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
+      <div className="eyebrow">{label}</div>
+      <div className="mt-1 ledger-num text-[1.1rem] text-foreground">
         {value.toLocaleString()}
       </div>
     </div>
@@ -623,7 +631,7 @@ function MicrosoftConnectForm({
       />
 
       {error && (
-        <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+        <div className="rounded-md border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
           {error}
         </div>
       )}

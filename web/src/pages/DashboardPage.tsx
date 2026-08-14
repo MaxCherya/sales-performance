@@ -1,185 +1,269 @@
 import { useMemo } from "react";
-import { DashboardHeader } from "@/components/DashboardHeader";
-import { KpiGrid } from "@/components/KpiGrid";
-import { Leaderboard } from "@/components/Leaderboard";
-import { CallsByHourChart } from "@/components/CallsByHourChart";
-import { DirectionSplitChart } from "@/components/DirectionSplitChart";
-import { LiveCallFeed } from "@/components/LiveCallFeed";
-import { PerformanceDetails } from "@/components/PerformanceDetails";
-import { PipelinePanel } from "@/components/PipelinePanel";
-import { CoveragePanel } from "@/components/CoveragePanel";
-import { RepRoster } from "@/components/RepRoster";
-import { GroupsBar } from "@/components/GroupsBar";
-import { FocusView } from "@/components/FocusView";
+import { Link } from "react-router-dom";
+import { Users } from "lucide-react";
+import { GroupSelector } from "@/components/GroupSelector";
+import { DateRangeSelector } from "@/components/DateRangeSelector";
+import { BriefingCard } from "@/components/BriefingCard";
+import { RepGrid } from "@/components/RepGrid";
+import { LiveMeetingsPanel } from "@/components/LiveMeetingsPanel";
+import { DataQualityBanner } from "@/components/DataQualityBanner";
+import { KpiLeaderboard } from "@/components/KpiLeaderboard";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useStats } from "@/hooks/use-stats";
+import { useGroupKpis } from "@/hooks/use-kpis";
 import { useUiStore } from "@/stores/ui-store";
-import { scopeStats } from "@/lib/scope";
+import { RANGE_LABELS, type TimeRange } from "@/lib/types";
 
-function DashboardSkeleton() {
-  return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-      {[0, 1, 2, 3].map((i) => (
-        <Skeleton key={i} className="h-28 rounded-xl" />
-      ))}
-    </div>
-  );
-}
-
-function ErrorBanner({ message }: { message: string }) {
-  return (
-    <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
-      <div className="font-semibold">Couldn't reach the API</div>
-      <div className="mt-1 text-rose-200/80">{message}</div>
-    </div>
-  );
-}
-
-function StaleChip({ ageMs }: { ageMs: number }) {
-  const secs = Math.round(ageMs / 1000);
-  const label =
-    secs < 60
-      ? `${secs}s ago`
-      : secs < 3600
-        ? `${Math.round(secs / 60)}m ago`
-        : `${Math.round(secs / 3600)}h ago`;
-  return (
-    <div className="inline-flex items-center gap-2 self-start rounded-full border border-amber-400/20 bg-amber-500/[0.06] px-3 py-1 text-xs text-amber-200">
-      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-300" />
-      <span className="font-medium">Live data unavailable</span>
-      <span className="text-amber-200/70">· showing last update {label}</span>
-    </div>
-  );
-}
-
+// Overview page — new IA. Flow:
+//   Row 1: page header (title + controls, no more giant hero gradient block)
+//   Row 2: BriefingCard — the "morning report" summary with delta chips
+//   Row 3: two-column workspace — RepGrid (left, 2/3) + LiveMeetingsPanel (right, 1/3)
+//   Row 4: Leaderboard as a supporting comparison table
+// Data-quality banner appears above the workspace only when there's something
+// to warn about.
 export function DashboardPage() {
+  const activeGroupId = useUiStore((s) => s.activeGroupId);
   const range = useUiStore((s) => s.range);
-  const selectedRepIds = useUiStore((s) => s.selectedRepIds);
-  const { data, isLoading, error } = useStats(range);
+  const customStart = useUiStore((s) => s.customStart);
+  const customEnd = useUiStore((s) => s.customEnd);
+  const setRange = useUiStore((s) => s.setRange);
+  const setCustomRange = useUiStore((s) => s.setCustomRange);
 
-  const scoped = useMemo(
-    () => (data ? scopeStats(data, selectedRepIds) : null),
-    [data, selectedRepIds],
+  const primary = useGroupKpis(activeGroupId, range, customStart, customEnd);
+
+  // Comparison period — same window length, shifted back by one length. Lets
+  // the BriefingCard show trend arrows without a dedicated backend route.
+  const compareWindow = useMemo(
+    () => computeComparisonWindow(range, customStart, customEnd),
+    [range, customStart, customEnd],
   );
-  const filtered = selectedRepIds.size > 0;
-  // Show the hard "API unreachable" banner only when we have NOTHING to
-  // render — otherwise keep the last successful data on screen and surface
-  // a soft chip.
-  const hasData = !!data && !!scoped;
-  const showHardError = !!error && !hasData;
-  const showStaleChip = (data?.stale === true) || (!!error && hasData);
+  const comparison = useGroupKpis(
+    activeGroupId,
+    "custom",
+    compareWindow.start,
+    compareWindow.end,
+  );
+
+  const rangeLabel =
+    range === "custom" && customStart && customEnd
+      ? `${formatShortDate(customStart)} — ${formatShortDate(customEnd)}`
+      : RANGE_LABELS[range];
 
   return (
-    <div className="flex flex-col gap-6">
-      <DashboardHeader generatedAt={data?.generatedAt} />
+    <div className="flex flex-col gap-8">
+      <PageHeader
+        title="Overview"
+        subtitle={
+          activeGroupId
+            ? `${rangeLabel} · ${primary.data?.group.name ?? "loading"}`
+            : "Choose a group to see performance"
+        }
+        controls={
+          <div className="flex flex-wrap items-center gap-2">
+            <DateRangeSelector
+              range={range}
+              customStart={customStart}
+              customEnd={customEnd}
+              onChange={(input) => {
+                if (input.range === "custom" && input.customStart && input.customEnd) {
+                  setCustomRange(input.customStart, input.customEnd);
+                } else {
+                  setRange(input.range);
+                }
+              }}
+            />
+            <GroupSelector />
+          </div>
+        }
+      />
 
-      {showHardError ? (
-        <ErrorBanner message={error instanceof Error ? error.message : String(error)} />
-      ) : null}
-      {showStaleChip && data?.cacheAgeMs !== undefined ? (
-        <StaleChip ageMs={data.cacheAgeMs} />
-      ) : null}
-
-      {isLoading || !data || !scoped ? (
-        <>
-          <DashboardSkeleton />
-          <Skeleton className="h-64 rounded-xl" />
-        </>
-      ) : filtered ? (
-        <>
-          <GroupsBar allReps={data.reps} />
-          <KpiGrid stats={scoped} />
-          <FocusView
-            scopedStats={scoped}
-            allReps={data.reps}
-            totalUnfilteredCalls={data.calls.length}
-          />
-          <Leaderboard reps={data.reps} />
-          <DashboardFooter
-            windowStart={data.windowStart}
-            windowEnd={data.windowEnd}
-            generatedAt={data.generatedAt}
-          />
-        </>
+      {!activeGroupId ? (
+        <NoGroupState />
       ) : (
         <>
-          <GroupsBar allReps={data.reps} />
-          <KpiGrid stats={scoped} />
+          {primary.data && <DataQualityBanner dq={primary.data.dataQuality} />}
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-            <div className="lg:col-span-3">
-              <Leaderboard reps={data.reps} />
+          {primary.error ? (
+            <ErrorBanner error={primary.error} />
+          ) : primary.isLoading || !primary.data ? (
+            <BriefingSkeleton />
+          ) : (
+            <BriefingCard
+              primary={primary.data}
+              comparison={comparison.data}
+              rangeLabel={rangeLabel}
+            />
+          )}
+
+          {/* Workspace: rep grid + live activity side-by-side */}
+          {primary.data && (
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+              <RepGrid data={primary.data} groupId={activeGroupId} />
+              <LiveMeetingsPanel groupId={activeGroupId} />
             </div>
-            <div className="lg:col-span-2">
-              <PerformanceDetails scopedStats={scoped} allReps={data.reps} />
-            </div>
-          </div>
+          )}
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-            <div className="lg:col-span-3">
-              {scoped.hourly.length > 0 ? (
-                <CallsByHourChart stats={scoped} />
-              ) : (
-                <DirectionSplitChart stats={scoped} />
-              )}
-            </div>
-            <div className="lg:col-span-2">
-              {scoped.hourly.length > 0 ? (
-                <DirectionSplitChart stats={scoped} />
-              ) : (
-                <PlaceholderWindow totalCalls={scoped.totals.calls} />
-              )}
-            </div>
-          </div>
-
-          <RepRoster reps={data.reps} />
-
-          <CoveragePanel range={range} />
-
-          <LiveCallFeed
-            calls={scoped.calls}
-            filtered={false}
-            totalUnfiltered={data.calls.length}
-          />
-
-          {scoped.pipeline && <PipelinePanel pipeline={scoped.pipeline} />}
-
-          <DashboardFooter
-            windowStart={data.windowStart}
-            windowEnd={data.windowEnd}
-            generatedAt={data.generatedAt}
-          />
+          {primary.data && <KpiLeaderboard data={primary.data} />}
         </>
       )}
     </div>
   );
 }
 
-function DashboardFooter({
-  windowStart,
-  windowEnd,
-  generatedAt,
+function PageHeader({
+  title,
+  subtitle,
+  controls,
 }: {
-  windowStart: string;
-  windowEnd: string;
-  generatedAt: string;
+  title: string;
+  subtitle?: string;
+  controls?: React.ReactNode;
 }) {
   return (
-    <footer className="mt-2 text-center text-xs text-muted-foreground">
-      Window {new Date(windowStart).toLocaleString()} →{" "}
-      {new Date(windowEnd).toLocaleString()} · generated{" "}
-      {new Date(generatedAt).toLocaleTimeString()}
-    </footer>
+    <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
+      <div>
+        <div className="eyebrow">Commercial performance</div>
+        <h1 className="mt-2 font-display text-[2rem] font-normal leading-tight tracking-tight text-foreground">
+          {title}
+        </h1>
+        {subtitle && (
+          <p className="mt-1.5 text-sm text-muted-foreground">{subtitle}</p>
+        )}
+      </div>
+      {controls && <div className="flex items-center gap-2">{controls}</div>}
+    </header>
   );
 }
 
-function PlaceholderWindow({ totalCalls }: { totalCalls: number }) {
+function NoGroupState() {
   return (
-    <div className="flex h-full min-h-[260px] items-center justify-center rounded-xl border border-white/5 bg-card/50 text-sm text-muted-foreground">
-      <div className="text-center">
-        <div className="text-3xl font-semibold text-foreground">{totalCalls}</div>
-        <div className="mt-1">calls in the selected window</div>
+    <div className="surface-card rounded-lg border border-border/70 p-14 text-center">
+      <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-sm border border-gold-500/30 bg-navy-900/70 text-gold-400">
+        <Users className="h-5 w-5" />
+      </div>
+      <div className="eyebrow mt-6">No selection</div>
+      <div className="mt-2 font-display text-[1.35rem] font-normal tracking-tight text-foreground">
+        Select a group to view performance
+      </div>
+      <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+        Every view is scoped to one team at a time. Pick a group from the header
+        selector, or create your first one.
+      </p>
+      <div className="mt-6 flex items-center justify-center">
+        <Link
+          to="/groups"
+          className="inline-flex items-center gap-1.5 rounded-sm border border-gold-500/25 bg-navy-800/70 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:border-gold-500/55 hover:bg-navy-700/80 hover:text-gold-100"
+        >
+          Manage groups
+        </Link>
       </div>
     </div>
   );
+}
+
+function BriefingSkeleton() {
+  return (
+    <div className="surface-card rounded-lg border border-border/70 p-6">
+      <Skeleton className="mb-5 h-3 w-40" />
+      <div className="grid grid-cols-2 gap-6 md:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-20" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ErrorBanner({ error }: { error: unknown }) {
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    <div className="rounded-sm border border-rose-500/30 bg-rose-950/40 p-4 text-sm text-rose-100">
+      <div className="eyebrow" style={{ color: "oklch(0.84 0.055 20)" }}>
+        Connection error
+      </div>
+      <div className="mt-1.5 font-semibold text-rose-100">Couldn't reach the API</div>
+      <div className="mt-1 text-rose-100/80">{msg}</div>
+    </div>
+  );
+}
+
+// Given the current range, return a same-length window immediately preceding
+// it — used for the BriefingCard trend deltas. Returns ISO strings so this
+// slots directly into useGroupKpis(customStart, customEnd).
+function computeComparisonWindow(
+  range: TimeRange,
+  customStart: string | null,
+  customEnd: string | null,
+): { start: string; end: string } {
+  const now = new Date();
+  let curStart: Date;
+  let curEnd: Date;
+  if (range === "custom" && customStart && customEnd) {
+    curStart = new Date(customStart);
+    curEnd = new Date(customEnd);
+  } else {
+    const w = windowForRange(range, now);
+    curStart = w.start;
+    curEnd = w.end;
+  }
+  const lenMs = curEnd.getTime() - curStart.getTime();
+  const prevEnd = new Date(curStart.getTime() - 1);
+  const prevStart = new Date(prevEnd.getTime() - lenMs);
+  return { start: prevStart.toISOString(), end: prevEnd.toISOString() };
+}
+
+function windowForRange(range: TimeRange, now: Date): { start: Date; end: Date } {
+  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  switch (range) {
+    case "today":
+      return { start: startOfDay, end: now };
+    case "yesterday": {
+      const start = new Date(startOfDay);
+      start.setDate(start.getDate() - 1);
+      const end = new Date(startOfDay.getTime() - 1);
+      return { start, end };
+    }
+    case "week": {
+      const start = new Date(startOfDay);
+      start.setDate(start.getDate() - 6);
+      return { start, end: now };
+    }
+    case "month": {
+      const start = new Date(startOfDay);
+      start.setDate(start.getDate() - 29);
+      return { start, end: now };
+    }
+    case "quarter": {
+      const start = new Date(startOfDay);
+      start.setDate(start.getDate() - 89);
+      return { start, end: now };
+    }
+    case "thisMonth": {
+      const start = new Date(now.getFullYear(), now.getMonth(), 1);
+      return { start, end: now };
+    }
+    case "lastMonth": {
+      const firstOfThis = new Date(now.getFullYear(), now.getMonth(), 1);
+      const start = new Date(firstOfThis);
+      start.setMonth(start.getMonth() - 1);
+      const end = new Date(firstOfThis.getTime() - 1);
+      return { start, end };
+    }
+    case "thisYear": {
+      const start = new Date(now.getFullYear(), 0, 1);
+      return { start, end: now };
+    }
+    case "lastYear": {
+      const start = new Date(now.getFullYear() - 1, 0, 1);
+      const end = new Date(now.getFullYear() - 1, 11, 31, 23, 59, 59, 999);
+      return { start, end };
+    }
+    case "custom":
+    default:
+      return { start: startOfDay, end: now };
+  }
+}
+
+function formatShortDate(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }

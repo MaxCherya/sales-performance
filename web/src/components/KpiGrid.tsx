@@ -158,18 +158,19 @@ function CrmBreakdownTile({
     },
   ];
   return (
-    <div className="relative overflow-hidden rounded-xl border border-white/5 bg-gradient-to-br from-teal-500/[0.06] via-teal-500/[0.02] to-transparent p-4">
+    <div className="surface-card relative overflow-hidden rounded-lg p-4">
+      <div className="gold-rule" />
       <div className="mb-1 flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+        <span className="eyebrow flex items-center gap-1.5">
           CRM-logged touches
           <MetricInfo metricKey="crmTouches" />
         </span>
         <Briefcase className="h-4 w-4 text-teal-300" />
       </div>
-      <div className="text-3xl font-semibold tabular-nums text-foreground">
+      <div className="ledger-num text-[2.25rem] text-foreground">
         {total.toLocaleString()}
       </div>
-      <div className="mt-3 grid grid-cols-2 gap-x-2 gap-y-1.5 border-t border-white/5 pt-2">
+      <div className="mt-3 grid grid-cols-2 gap-x-2 gap-y-1.5 border-t border-border/70 pt-2">
         {items.map(({ icon: Icon, label, value, tone, metricKey }) => (
           <div
             key={label}

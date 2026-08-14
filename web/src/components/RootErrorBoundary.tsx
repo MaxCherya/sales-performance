@@ -34,8 +34,9 @@ export class RootErrorBoundary extends Component<{ children: ReactNode }, State>
     if (!this.state.error) return this.props.children;
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
-        <div className="w-full max-w-md rounded-xl border border-rose-400/20 bg-rose-500/[0.04] p-6 text-center">
-          <div className="text-base font-semibold text-rose-200">
+        <div className="surface-elevated w-full max-w-md rounded-lg border border-rose-400/20 bg-rose-500/[0.04] p-6 text-center">
+          <div className="gold-rule" />
+          <div className="mt-4 font-display text-[1.35rem] font-normal tracking-tight text-rose-200">
             Something went wrong
           </div>
           <div className="mt-2 break-words text-sm text-rose-200/70">
@@ -45,7 +46,7 @@ export class RootErrorBoundary extends Component<{ children: ReactNode }, State>
             <button
               type="button"
               onClick={this.handleReset}
-              className="rounded-md border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-foreground hover:bg-white/[0.08]"
+              className="rounded-md border border-border/70 bg-navy-800/60 px-3 py-1.5 text-xs text-foreground hover:bg-navy-700/70"
             >
               Try again
             </button>

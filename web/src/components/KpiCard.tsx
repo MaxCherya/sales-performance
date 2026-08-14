@@ -1,4 +1,3 @@
-import { Card } from "@/components/ui/card";
 import { AnimatedCounter } from "./AnimatedCounter";
 import { MetricInfo, type MetricKey } from "./MetricInfo";
 import { cn } from "@/lib/utils";
@@ -14,44 +13,52 @@ interface Props {
   metricKey?: MetricKey;
 }
 
-const accents: Record<NonNullable<Props["accent"]>, string> = {
-  primary: "from-emerald-500/20 via-emerald-500/5 to-transparent text-emerald-300",
-  violet: "from-violet-500/20 via-violet-500/5 to-transparent text-violet-300",
-  amber: "from-amber-500/20 via-amber-500/5 to-transparent text-amber-300",
-  rose: "from-rose-500/20 via-rose-500/5 to-transparent text-rose-300",
-  sky: "from-sky-500/20 via-sky-500/5 to-transparent text-sky-300",
-  teal: "from-teal-500/20 via-teal-500/5 to-transparent text-teal-300",
+// Semantic colour of the icon well — the tile itself stays neutral navy so
+// twelve tiles side by side never look like a rainbow.
+const iconTone: Record<NonNullable<Props["accent"]>, string> = {
+  primary: "text-gold-400",
+  violet: "text-violet-300",
+  amber: "text-amber-300",
+  rose: "text-rose-300",
+  sky: "text-sky-300",
+  teal: "text-teal-300",
 };
 
-export function KpiCard({ label, value, icon: Icon, formatter, accent = "primary", subtitle, metricKey }: Props) {
-  const accentClass = accents[accent];
+export function KpiCard({
+  label,
+  value,
+  icon: Icon,
+  formatter,
+  accent = "primary",
+  subtitle,
+  metricKey,
+}: Props) {
   return (
-    <Card className="relative overflow-hidden">
-      <div
-        className={cn(
-          "pointer-events-none absolute inset-0 -z-0 bg-gradient-to-br opacity-80",
-          accentClass,
-        )}
-      />
-      <div className="relative flex flex-col gap-2 p-5">
-        <div className="flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-            {label}
-            {metricKey && <MetricInfo metricKey={metricKey} />}
-          </span>
-          <span className={cn("rounded-md p-1.5 ring-1 ring-white/10", accentClass)}>
-            <Icon className="h-4 w-4" />
-          </span>
-        </div>
-        <div className="flex items-baseline gap-2">
-          <AnimatedCounter
-            value={value}
-            formatter={formatter}
-            className="text-3xl font-semibold tracking-tight text-foreground tabular-nums"
-          />
-        </div>
-        {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
+    <div className="surface-card relative overflow-hidden rounded-lg border border-border/70 p-5 transition-colors hover:border-gold-500/40">
+      <div className="flex items-center justify-between">
+        <span className="eyebrow flex items-center gap-1.5">
+          {label}
+          {metricKey && <MetricInfo metricKey={metricKey} />}
+        </span>
+        <span
+          className={cn(
+            "flex h-7 w-7 items-center justify-center rounded-sm border border-border/60 bg-navy-900/60",
+            iconTone[accent],
+          )}
+        >
+          <Icon className="h-3.5 w-3.5" />
+        </span>
       </div>
-    </Card>
+      <div className="mt-4 flex items-baseline gap-2">
+        <AnimatedCounter
+          value={value}
+          formatter={formatter}
+          className="ledger-num text-[1.85rem] text-foreground"
+        />
+      </div>
+      {subtitle && (
+        <p className="mt-1.5 text-[0.72rem] text-muted-foreground">{subtitle}</p>
+      )}
+    </div>
   );
 }

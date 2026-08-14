@@ -25,6 +25,7 @@ import {
   type CallDetail,
   type RecentCallEntry,
 } from "@/lib/api";
+import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 import { formatRelativeTime } from "@/lib/format";
 import { formatClockTime, formatDuration, formatPhone } from "@/lib/format";
 import { formatMoney, useCurrency } from "@/lib/money";
@@ -37,6 +38,7 @@ export function CallDetailModal({
   callId: string | null;
   onClose: () => void;
 }) {
+  useBodyScrollLock(!!callId);
   useEffect(() => {
     if (!callId) return;
     function onKey(e: KeyboardEvent) {
@@ -66,7 +68,7 @@ function Inner({ callId, onClose }: { callId: string; onClose: () => void }) {
   return (
     <>
       <motion.div
-        className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
+        className="fixed inset-0 z-40 bg-navy-950/80 backdrop-blur-md"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -80,14 +82,15 @@ function Inner({ callId, onClose }: { callId: string; onClose: () => void }) {
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="relative w-full max-w-2xl overflow-hidden rounded-2xl border border-white/10 bg-card/95 shadow-2xl backdrop-blur-xl"
+          className="surface-elevated relative w-full max-w-2xl overflow-hidden rounded-lg border border-border/70 shadow-2xl"
         >
-          <div className="flex items-center justify-between border-b border-white/5 px-5 py-4">
-            <div className="text-sm font-semibold text-foreground">Call detail</div>
+          <div className="gold-rule" />
+          <div className="flex items-center justify-between border-b border-border/70 px-5 py-4">
+            <div className="eyebrow">Call detail</div>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md p-1 text-muted-foreground hover:bg-white/5 hover:text-foreground"
+              className="rounded-md p-1 text-muted-foreground hover:bg-navy-800/70 hover:text-foreground"
             >
               <X className="h-4 w-4" />
             </button>
@@ -194,8 +197,8 @@ function CallBody({
       {recentCalls.length > 0 && <RecentCallsPanel calls={recentCalls} />}
 
       {uniqueRecordings.length > 0 ? (
-        <div className="space-y-2 rounded-xl border border-emerald-400/15 bg-emerald-500/[0.04] p-4">
-          <div className="text-xs font-semibold text-emerald-200">
+        <div className="space-y-2 rounded-lg border border-emerald-400/15 bg-emerald-500/[0.04] p-4">
+          <div className="eyebrow">
             Recording{uniqueRecordings.length > 1 ? "s" : ""}
           </div>
           {uniqueRecordings.map((r, i) => (
@@ -219,7 +222,7 @@ function CallBody({
           </div>
         </div>
       ) : (
-        <div className="rounded-xl border border-white/5 bg-white/[0.02] px-4 py-3 text-xs text-muted-foreground">
+        <div className="rounded-lg border border-border/70 bg-navy-900/50 px-4 py-3 text-xs text-muted-foreground">
           No recording available for this call. RingCentral only stores audio
           when call recording is enabled on the rep's extension at the time of
           the call.
@@ -227,7 +230,7 @@ function CallBody({
       )}
 
       <div>
-        <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <div className="eyebrow mb-2">
           Call legs
         </div>
         <div className="space-y-2">
@@ -262,8 +265,8 @@ function CrmPanel({ crm }: { crm: CallCrmDetail }) {
   const currency = useCurrency();
   const Icon = crm.type === "account" ? Building2 : UserIcon;
   return (
-    <div className="rounded-xl border border-sky-400/15 bg-sky-500/[0.04] p-4">
-      <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-200">
+    <div className="rounded-lg border border-sky-400/15 bg-sky-500/[0.04] p-4">
+      <div className="mb-2 flex items-center gap-2 text-[0.68rem] uppercase tracking-[0.14em] text-sky-200">
         <Icon className="h-3 w-3" />
         Linked CRM {crm.type === "account" ? "account" : "contact"}
         <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium normal-case tracking-normal text-sky-200 ring-1 ring-sky-400/20">
@@ -271,7 +274,7 @@ function CrmPanel({ crm }: { crm: CallCrmDetail }) {
         </span>
       </div>
       <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-300 ring-1 ring-sky-400/30">
+        <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-300 ring-1 ring-sky-400/30">
           <Icon className="h-5 w-5" />
         </div>
         <div className="min-w-0 flex-1">
@@ -287,7 +290,7 @@ function CrmPanel({ crm }: { crm: CallCrmDetail }) {
           {(crm.email || crm.phones.length > 0) && (
             <div className="mt-1 flex flex-wrap gap-1.5 text-[11px]">
               {crm.email && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-white/5 px-1.5 py-0.5 text-muted-foreground">
+                <span className="inline-flex items-center gap-1 rounded-md bg-navy-800/70 px-1.5 py-0.5 text-muted-foreground">
                   <Mail className="h-3 w-3" />
                   {crm.email}
                 </span>
@@ -295,7 +298,7 @@ function CrmPanel({ crm }: { crm: CallCrmDetail }) {
               {crm.phones.slice(0, 3).map((p) => (
                 <span
                   key={p}
-                  className="inline-flex items-center gap-1 rounded-md bg-white/5 px-1.5 py-0.5 text-muted-foreground"
+                  className="inline-flex items-center gap-1 rounded-md bg-navy-800/70 px-1.5 py-0.5 text-muted-foreground"
                 >
                   <Phone className="h-3 w-3" />
                   {formatPhone(p)}
@@ -305,7 +308,7 @@ function CrmPanel({ crm }: { crm: CallCrmDetail }) {
           )}
         </div>
       </div>
-      <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/5 pt-3 text-xs">
+      <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border/70 pt-3 text-xs">
         <Stat
           icon={<Activity className="h-3 w-3 text-emerald-300" />}
           label="Touches · 90d"
@@ -343,11 +346,11 @@ function CrmPanel({ crm }: { crm: CallCrmDetail }) {
 
 function RecentCallsPanel({ calls }: { calls: RecentCallEntry[] }) {
   return (
-    <div className="rounded-xl border border-white/5 bg-white/[0.02] p-4">
-      <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+    <div className="rounded-lg border border-border/70 bg-navy-900/50 p-4">
+      <div className="eyebrow mb-2 flex items-center gap-2">
         <History className="h-3 w-3 text-amber-300" />
         Recent calls with this number
-        <span className="rounded-md bg-white/5 px-1.5 py-0.5 text-[10px] font-medium normal-case tracking-normal text-muted-foreground">
+        <span className="rounded-md bg-navy-800/70 px-1.5 py-0.5 text-[10px] font-medium normal-case tracking-normal text-muted-foreground">
           last {calls.length}
         </span>
       </div>
@@ -355,7 +358,7 @@ function RecentCallsPanel({ calls }: { calls: RecentCallEntry[] }) {
         {calls.map((c) => (
           <li
             key={c.id}
-            className="flex items-center justify-between gap-3 rounded-md bg-white/[0.02] px-2.5 py-1.5 text-xs"
+            className="flex items-center justify-between gap-3 rounded-md bg-navy-900/50 px-2.5 py-1.5 text-xs"
           >
             <div className="flex min-w-0 items-center gap-2">
               <span
@@ -414,8 +417,8 @@ function Stat({
   value: string;
 }) {
   return (
-    <div className="rounded-md bg-white/[0.03] px-2 py-1.5">
-      <div className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+    <div className="rounded-md bg-navy-800/60 px-2 py-1.5">
+      <div className="flex items-center gap-1 text-[0.68rem] uppercase tracking-[0.14em] text-muted-foreground">
         {icon}
         {label}
       </div>
@@ -432,10 +435,10 @@ function LegRow({
   index: number;
 }) {
   return (
-    <div className="rounded-lg border border-white/5 bg-white/[0.02] p-3">
+    <div className="rounded-lg border border-border/70 bg-navy-900/50 p-3">
       <div className="flex items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2">
-          <span className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px]">
+          <span className="rounded-md border border-border/70 bg-navy-800/70 px-1.5 py-0.5 font-mono text-[10px]">
             #{index + 1}
           </span>
           <span className="font-medium text-foreground">{leg.direction}</span>
@@ -481,10 +484,10 @@ function PartyChip({
 }) {
   const display = name || (phone ? formatPhone(phone) : ext ? `Ext ${ext}` : "—");
   return (
-    <div className="rounded-md bg-white/[0.03] px-2 py-1.5">
+    <div className="rounded-md bg-navy-800/60 px-2 py-1.5">
       <div className="flex items-center gap-1 text-muted-foreground">
         {icon}
-        <span className="uppercase tracking-wider">{label}</span>
+        <span className="uppercase tracking-[0.14em]">{label}</span>
       </div>
       <div className="mt-0.5 truncate font-medium text-foreground">{display}</div>
     </div>

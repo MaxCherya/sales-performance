@@ -47,7 +47,7 @@ export function buildExtensionMap(extensions: RcExtension[]): Map<string, string
   return map;
 }
 
-function pickRepExtensionId(record: RcCallRecord): string | null {
+export function pickRepExtensionId(record: RcCallRecord): string | null {
   if (record.extension?.id) return String(record.extension.id);
   if (record.legs && record.legs.length > 0) {
     for (const leg of record.legs) {
@@ -82,6 +82,32 @@ function isMissed(record: RcCallRecord): boolean {
 
 function isConnected(record: RcCallRecord): boolean {
   return record.duration > 0;
+}
+
+/**
+ * Internal call = extension-to-extension inside our RC tenant (e.g. rep A calls
+ * rep B, or team-line ring). We do NOT want these polluting the leaderboard —
+ * they're not sales activity. RC's call log doesn't have a single `internal`
+ * flag, so we classify by the presence of `extensionId` on BOTH parties: for
+ * an external call, the counterparty has a `phoneNumber` but no `extensionId`
+ * (they're not in our tenant); for an internal call both sides are extensions.
+ *
+ * Falls back to checking every leg's parties: a call that touched an internal
+ * extension only through a leg (e.g. IVR routing) is still external from the
+ * leaderboard's perspective, so we require top-level parties to both be
+ * internal before excluding.
+ */
+export function isInternalCall(record: RcCallRecord): boolean {
+  const fromExt = !!record.from?.extensionId;
+  const toExt = !!record.to?.extensionId;
+  if (fromExt && toExt) return true;
+  // Some RC accounts return extensionNumber but not extensionId for both
+  // parties — treat as internal when neither side has an external phoneNumber.
+  const fromHasPhone = !!record.from?.phoneNumber && !record.from?.extensionId;
+  const toHasPhone = !!record.to?.phoneNumber && !record.to?.extensionId;
+  if (fromHasPhone || toHasPhone) return false;
+  if (record.from?.extensionNumber && record.to?.extensionNumber) return true;
+  return false;
 }
 
 function hasRecording(record: RcCallRecord): boolean {
@@ -121,7 +147,11 @@ export function aggregate(
     connectedCount: 0,
   };
 
-  const sortedByTime = [...records].sort((a, b) => b.startTime.localeCompare(a.startTime));
+  // Filter internal (extension-to-extension) calls before aggregation. These
+  // aren't sales activity; leaving them in inflates outbound/inbound totals
+  // when reps chat with each other or ring a shared team line.
+  const external = records.filter((r) => !isInternalCall(r));
+  const sortedByTime = [...external].sort((a, b) => b.startTime.localeCompare(a.startTime));
 
   for (const rec of sortedByTime) {
     const extId = pickRepExtensionId(rec);

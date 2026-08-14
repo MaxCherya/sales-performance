@@ -9,6 +9,7 @@ import { authLimiter, readLimiter, writeLimiter } from "../security.js";
 import { requireOrg } from "../tenant.js";
 import { scopeStats } from "../scope.js";
 import { sanitizeGroupDoc } from "../groups.js";
+import { computeGroupKpis } from "../kpi.js";
 
 export const tvRouter: Router = Router();
 
@@ -198,3 +199,43 @@ tvRouter.get(
     }
   },
 );
+
+// ─── public: KPI-based TV data (new rotating-slides view) ────────────────────
+// Returns { today, week } for the FIRST group attached to the token. The
+// legacy /api/tv/data endpoint remains for anything still using it, but the
+// new TV UI reads only from here.
+const kpisQuerySchema = z.object({
+  token: z.string().min(8).max(120),
+});
+
+tvRouter.get("/kpis", authLimiter, async (req, res, next) => {
+  try {
+    const { token } = kpisQuerySchema.parse(req.query);
+    const tok = await prisma.tvToken.findUnique({ where: { token } });
+    if (!tok || tok.revokedAt || (tok.expiresAt && tok.expiresAt < new Date())) {
+      res.status(404).json({ error: "invalid_token" });
+      return;
+    }
+    if (tok.groupIds.length === 0) {
+      res.status(400).json({ error: "token_has_no_group" });
+      return;
+    }
+    // Fire-and-forget lastUsedAt.
+    prisma.tvToken
+      .update({ where: { id: tok.id }, data: { lastUsedAt: new Date() } })
+      .catch(() => {});
+
+    const groupId = tok.groupIds[0]!;
+    const [today, week] = await Promise.all([
+      computeGroupKpis(tok.organizationId, groupId, "today"),
+      computeGroupKpis(tok.organizationId, groupId, "week"),
+    ]);
+    if (!today || !week) {
+      res.status(404).json({ error: "group_not_found" });
+      return;
+    }
+    res.json({ today, week, tokenName: tok.name });
+  } catch (err) {
+    next(err);
+  }
+});

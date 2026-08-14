@@ -39,12 +39,12 @@ function StatTile({
   hint?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-1 rounded-xl border border-white/5 bg-white/[0.02] p-3">
+    <div className="flex flex-col gap-1 rounded-lg border border-border/70 bg-navy-900/50 p-3">
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <span className="text-muted-foreground/80">{icon}</span>
         {label}
       </div>
-      <div className="text-xl font-semibold tabular-nums text-foreground">{value}</div>
+      <div className="ledger-num text-[1.85rem] text-foreground">{value}</div>
       {hint && <div className="text-[11px] text-muted-foreground">{hint}</div>}
     </div>
   );
@@ -58,14 +58,13 @@ function RepHeroCard({ rep }: { rep: RepStats }) {
         <div className="flex items-center gap-4">
           <div
             className={cn(
-              "flex h-16 w-16 items-center justify-center rounded-2xl text-xl font-semibold ring-1",
-              avatarPalette(rep.extId),
+              "flex h-16 w-16 items-center justify-center rounded-lg border border-gold-500/30 bg-navy-900/70 text-xl font-semibold text-gold-200",
             )}
           >
             {rep.initials}
           </div>
           <div className="min-w-0">
-            <div className="truncate text-xl font-semibold text-foreground">{rep.name}</div>
+            <div className="truncate font-display text-[2rem] font-normal leading-tight tracking-tight text-foreground">{rep.name}</div>
             <div className="text-xs text-muted-foreground">
               Last call {formatRelativeTime(rep.lastCallAt)}
             </div>
@@ -144,7 +143,7 @@ export function FocusView({
       transition={{ duration: 0.25 }}
       className="flex flex-col gap-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-400/20 bg-emerald-500/[0.04] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-400/20 bg-emerald-500/[0.04] px-4 py-3">
         <div>
           <div className="text-sm font-semibold text-emerald-200">Focus view</div>
           <div className="text-xs text-emerald-200/70">{subtitleText}</div>
@@ -152,7 +151,7 @@ export function FocusView({
         <button
           type="button"
           onClick={clearSelection}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-foreground/85 transition-colors hover:bg-white/10"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-navy-800/70 px-3 py-1.5 text-xs font-medium text-foreground/85 transition-colors hover:bg-navy-700/70"
         >
           <X className="h-3.5 w-3.5" />
           Back to full dashboard

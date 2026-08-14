@@ -25,6 +25,13 @@ const patchSchema = z.object({
   rcExtId: z.string().nullable().optional(),
   msObjectId: z.string().nullable().optional(),
   dynamicsSystemUserId: z.string().nullable().optional(),
+  // Additional Entra IDs that belong to this same rep (shared mailboxes,
+  // deprecated accounts). Meetings organized by any of these are attributed
+  // to this rep. Full-list replace semantics.
+  msObjectIdAliases: z.array(z.string().min(1).max(80)).max(20).optional(),
+  // Previous RC extensions this rep held. Calls made under these attribute
+  // to this rep.
+  retiredRcExtIds: z.array(z.string().min(1).max(40)).max(20).optional(),
 });
 
 repMappingRouter.patch("/:id", writeLimiter, requireOrg, async (req, res, next) => {

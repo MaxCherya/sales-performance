@@ -149,7 +149,7 @@ export function CustomRangePicker({
         <>
           <motion.div
             key="backdrop"
-            className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-xl"
+            className="fixed inset-0 z-[60] bg-navy-950/80 backdrop-blur-md"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -167,9 +167,10 @@ export function CustomRangePicker({
             transition={{ type: "spring", damping: 28, stiffness: 280 }}
           >
             <div
-              className="relative w-full max-w-4xl overflow-hidden rounded-3xl border border-white/10 bg-card/95 shadow-[0_25px_80px_-20px_rgba(16,185,129,0.25)] backdrop-blur-2xl"
+              className="surface-elevated relative w-full max-w-4xl overflow-hidden rounded-lg border border-border/70 shadow-[0_25px_80px_-20px_rgba(16,185,129,0.25)]"
               onClick={(e) => e.stopPropagation()}
             >
+              <div className="gold-rule" />
               {/* Aurora-style backdrop accent */}
               <div className="pointer-events-none absolute -inset-px overflow-hidden">
                 <div className="absolute -top-32 left-1/3 h-[280px] w-[280px] rounded-full bg-emerald-500/20 blur-3xl" />
@@ -181,11 +182,12 @@ export function CustomRangePicker({
                 {/* Header */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3">
-                    <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/30">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/30">
                       <CalendarRange className="h-5 w-5" />
                     </span>
                     <div>
-                      <h2 className="text-lg font-semibold text-foreground">
+                      <div className="eyebrow">Range</div>
+                      <h2 className="font-display text-[1.35rem] font-normal tracking-tight text-foreground">
                         Pick a custom range
                       </h2>
                       <p className="text-xs text-muted-foreground">
@@ -197,7 +199,7 @@ export function CustomRangePicker({
                     type="button"
                     onClick={onClose}
                     aria-label="Close"
-                    className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
+                    className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-navy-800/70 hover:text-foreground"
                   >
                     <X className="h-5 w-5" />
                   </button>
@@ -207,7 +209,7 @@ export function CustomRangePicker({
                 <div className="grid grid-cols-1 gap-6 md:grid-cols-[200px_1fr]">
                   {/* Presets sidebar */}
                   <div className="flex flex-col gap-1">
-                    <div className="mb-1 flex items-center gap-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <div className="eyebrow mb-1 flex items-center gap-1.5 px-2">
                       <Sparkles className="h-3 w-3 text-emerald-300" />
                       Quick picks
                     </div>
@@ -218,7 +220,7 @@ export function CustomRangePicker({
                         onClick={() => applyPreset(p)}
                         className={cn(
                           "rounded-lg px-3 py-2 text-left text-sm transition-colors",
-                          "text-foreground/80 hover:bg-white/5 hover:text-foreground",
+                          "text-foreground/80 hover:bg-navy-800/70 hover:text-foreground",
                         )}
                       >
                         {p.label}
@@ -227,7 +229,7 @@ export function CustomRangePicker({
                   </div>
 
                   {/* Calendar */}
-                  <div className="rounded-2xl border border-white/5 bg-white/[0.02] p-4">
+                  <div className="rounded-lg border border-border/70 bg-navy-900/50 p-4">
                     <DayPicker
                       mode="range"
                       numberOfMonths={2}
@@ -250,7 +252,7 @@ export function CustomRangePicker({
                 </div>
 
                 {/* Footer */}
-                <div className="mt-1 flex flex-col items-stretch gap-3 border-t border-white/5 pt-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="mt-1 flex flex-col items-stretch gap-3 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="text-xs text-muted-foreground">
                     {selected?.from && selected?.to ? (
                       <span>
@@ -312,17 +314,17 @@ const DAY_PICKER_CLASS_NAMES = {
   caption_label: "text-foreground",
   nav: "absolute top-2 right-2 flex items-center gap-1",
   button_previous:
-    "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-white/5 hover:text-foreground",
+    "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-navy-800/70 hover:text-foreground",
   button_next:
-    "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-white/5 hover:text-foreground",
+    "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-navy-800/70 hover:text-foreground",
   month_grid: "border-collapse",
   weekdays: "",
   weekday:
-    "w-9 pb-1 text-center text-[11px] font-medium uppercase tracking-wider text-muted-foreground/70",
+    "w-9 pb-1 text-center text-[0.68rem] font-medium uppercase tracking-[0.14em] text-muted-foreground/70",
   week: "",
   day: "p-0",
   day_button:
-    "inline-flex h-9 w-9 items-center justify-center rounded-md text-sm text-foreground/85 transition-colors hover:bg-white/5 hover:text-foreground",
+    "inline-flex h-9 w-9 items-center justify-center rounded-md text-sm text-foreground/85 transition-colors hover:bg-navy-800/70 hover:text-foreground",
   selected: "!bg-emerald-500/30 !text-emerald-100 hover:!bg-emerald-500/40",
   range_start: "rounded-l-full",
   range_end: "rounded-r-full",

@@ -42,7 +42,7 @@ function RangePicker() {
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
-          className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-card/60 px-3 py-1.5 text-sm font-medium text-foreground/90 backdrop-blur-sm transition-colors hover:bg-white/5"
+          className="surface-card inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-foreground/90 transition-colors hover:bg-navy-800/70"
         >
           <Calendar className="h-4 w-4 text-muted-foreground" />
           {label}
@@ -60,7 +60,7 @@ function RangePicker() {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.12 }}
-              className="absolute right-0 z-30 mt-2 min-w-[200px] overflow-hidden rounded-xl border border-white/10 bg-card/95 p-1 text-sm shadow-2xl backdrop-blur-xl"
+              className="surface-elevated absolute right-0 z-30 mt-2 min-w-[200px] overflow-hidden rounded-lg border border-border/70 p-1 text-sm shadow-2xl"
             >
               {RANGE_ORDER.map((r) => {
                 const selected = r === range;
@@ -76,7 +76,7 @@ function RangePicker() {
                         "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left transition-colors",
                         selected
                           ? "bg-emerald-500/15 text-emerald-200"
-                          : "text-foreground/85 hover:bg-white/5",
+                          : "text-foreground/85 hover:bg-navy-800/70",
                       )}
                     >
                       <span>{RANGE_LABELS[r]}</span>
@@ -87,7 +87,7 @@ function RangePicker() {
                   </li>
                 );
               })}
-              <li className="my-1 border-t border-white/5" />
+              <li className="my-1 border-t border-border/70" />
               <li>
                 <button
                   type="button"
@@ -99,7 +99,7 @@ function RangePicker() {
                     "flex w-full items-center justify-between rounded-lg px-3 py-2 text-left transition-colors",
                     range === "custom"
                       ? "bg-emerald-500/15 text-emerald-200"
-                      : "text-foreground/85 hover:bg-white/5",
+                      : "text-foreground/85 hover:bg-navy-800/70",
                   )}
                 >
                   <span className="flex items-center gap-2">
@@ -139,7 +139,8 @@ export function DashboardHeader({ generatedAt }: { generatedAt?: string }) {
   return (
     <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
+        <div className="eyebrow">Overview</div>
+        <h1 className="font-display text-[2rem] font-normal leading-tight tracking-tight text-foreground">
           Dashboard
         </h1>
         <p className="text-sm text-muted-foreground">

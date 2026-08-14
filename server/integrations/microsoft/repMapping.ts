@@ -185,6 +185,8 @@ export async function listMappingPickerData(orgId: string): Promise<{
     email: string | null;
     rcExtId: string | null;
     msObjectId: string | null;
+    msObjectIdAliases: string[];
+    retiredRcExtIds: string[];
     dynamicsSystemUserId: string | null;
     autoMatched: boolean;
   }>;
@@ -202,6 +204,8 @@ export async function listMappingPickerData(orgId: string): Promise<{
         email: true,
         rcExtId: true,
         msObjectId: true,
+        msObjectIdAliases: true,
+        retiredRcExtIds: true,
         dynamicsSystemUserId: true,
         autoMatched: true,
       },

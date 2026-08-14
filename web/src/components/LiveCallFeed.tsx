@@ -85,7 +85,7 @@ export function LiveCallFeed({
             type="button"
             onClick={() => exportCallsCsv(calls)}
             title="Download CSV"
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-white/10 bg-white/[0.03] px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
+            className="inline-flex h-7 items-center gap-1 rounded-md border border-border/70 bg-navy-800/60 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-navy-800/70 hover:text-foreground"
           >
             <Download className="h-3 w-3" />
             CSV
@@ -98,7 +98,7 @@ export function LiveCallFeed({
             {filtered ? "No calls for this selection." : "Quiet so far. Calls will stream in here."}
           </div>
         ) : (
-          <ul className="scrollbar-thin max-h-[480px] divide-y divide-white/5 overflow-y-auto">
+          <ul className="scrollbar-thin max-h-[480px] divide-y divide-border/70 overflow-y-auto">
             <AnimatePresence initial={false}>
               {visible.map((item) => {
                 const missed = item.direction === "Inbound" && item.durationSec === 0;
@@ -111,9 +111,9 @@ export function LiveCallFeed({
                     exit={{ opacity: 0, x: 16 }}
                     transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
                     onClick={() => setActiveCallId(item.id)}
-                    className="flex cursor-pointer items-center gap-3 px-5 py-3 text-sm transition-colors hover:bg-white/[0.04]"
+                    className="flex cursor-pointer items-center gap-3 px-5 py-3 text-sm transition-colors hover:bg-navy-800/60"
                   >
-                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white/5 ring-1 ring-white/10">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-navy-800/70 ring-1 ring-border/70">
                       {rowIcon(item)}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -158,7 +158,7 @@ export function LiveCallFeed({
                           ? "bg-rose-500/15 text-rose-300"
                           : item.durationSec > 0
                             ? "bg-emerald-500/15 text-emerald-300"
-                            : "bg-white/5 text-muted-foreground",
+                            : "bg-navy-800/70 text-muted-foreground",
                       )}
                     >
                       {rowBadge(item)}

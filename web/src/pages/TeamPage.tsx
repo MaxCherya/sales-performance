@@ -25,6 +25,7 @@ import {
 import { useMe } from "@/hooks/use-me";
 import { cn } from "@/lib/utils";
 import { PageHeader } from "./IntegrationsPage";
+import { TeamMeetingActivity } from "@/components/TeamMeetingActivity";
 
 export function TeamPage() {
   const { data: me } = useMe();
@@ -41,6 +42,7 @@ export function TeamPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
+        eyebrow="Workspace"
         title="Team"
         subtitle="Manage who has access to this workspace."
         actions={
@@ -55,8 +57,8 @@ export function TeamPage() {
 
       <Card>
         <CardHeader className="flex flex-row items-center gap-2">
-          <Users className="h-4 w-4 text-emerald-300" />
-          <CardTitle>Members</CardTitle>
+          <Users className="h-4 w-4 text-gold-300" />
+          <CardTitle className="font-display text-[1.35rem] font-normal tracking-tight">Members</CardTitle>
           {data && (
             <span className="ml-auto text-xs text-muted-foreground">
               {data.members.length} {data.members.length === 1 ? "member" : "members"}
@@ -67,7 +69,7 @@ export function TeamPage() {
           {isLoading ? (
             <div className="text-xs text-muted-foreground">Loading…</div>
           ) : data?.members.length ? (
-            <div className="divide-y divide-white/5">
+            <div className="divide-y divide-border/70">
               {data.members.map((m) => (
                 <MemberRow
                   key={m.id}
@@ -87,11 +89,11 @@ export function TeamPage() {
       {data && data.invitations.length > 0 && (
         <Card>
           <CardHeader className="flex flex-row items-center gap-2">
-            <Mail className="h-4 w-4 text-amber-300" />
-            <CardTitle>Pending invitations</CardTitle>
+            <Mail className="h-4 w-4 text-gold-300" />
+            <CardTitle className="font-display text-[1.35rem] font-normal tracking-tight">Pending invitations</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="divide-y divide-white/5">
+            <div className="divide-y divide-border/70">
               {data.invitations.map((inv) => (
                 <InvitationRow key={inv.id} invitation={inv} canEdit={isAdmin} />
               ))}
@@ -99,6 +101,8 @@ export function TeamPage() {
           </CardContent>
         </Card>
       )}
+
+      <TeamMeetingActivity />
 
       <AnimatePresence>
         {inviteOpen && <InviteModal onClose={() => setInviteOpen(false)} />}
@@ -110,7 +114,7 @@ export function TeamPage() {
 function RoleBadge({ role }: { role: string }) {
   if (role === "owner") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-amber-200">
+      <span className="inline-flex items-center gap-1 rounded-full border border-gold-500/40 bg-gold-950/40 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-gold-200">
         <Crown className="h-3 w-3" />
         owner
       </span>
@@ -118,14 +122,14 @@ function RoleBadge({ role }: { role: string }) {
   }
   if (role === "admin") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-violet-400/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-violet-200">
+      <span className="inline-flex items-center gap-1 rounded-full border border-violet-500/30 bg-violet-950/40 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-violet-200">
         <Shield className="h-3 w-3" />
         admin
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+    <span className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-navy-800/70 px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
       member
     </span>
   );
@@ -135,12 +139,12 @@ function avatarColor(seed: string): string {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
   const palette = [
-    "bg-emerald-500/20 text-emerald-300",
-    "bg-violet-500/20 text-violet-300",
-    "bg-amber-500/20 text-amber-300",
-    "bg-sky-500/20 text-sky-300",
-    "bg-rose-500/20 text-rose-300",
-    "bg-teal-500/20 text-teal-300",
+    "bg-emerald-950/60 text-emerald-200",
+    "bg-violet-950/60 text-violet-200",
+    "bg-navy-800/70 text-gold-200",
+    "bg-sky-950/60 text-sky-200",
+    "bg-rose-950/60 text-rose-200",
+    "bg-teal-950/60 text-teal-200",
   ];
   return palette[h % palette.length]!;
 }
@@ -190,7 +194,7 @@ function MemberRow({
     <div className="flex flex-wrap items-center gap-3 py-3">
       <div
         className={cn(
-          "flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-sm font-semibold ring-1 ring-white/10",
+          "flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-sm font-semibold ring-1 ring-border/70",
           avatarColor(member.userId),
         )}
       >
@@ -200,7 +204,7 @@ function MemberRow({
         <div className="flex items-center gap-2 text-sm font-medium text-foreground">
           <span className="truncate">{member.user.name || member.user.email}</span>
           {isMe && (
-            <span className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+            <span className="rounded-md border border-gold-500/40 bg-gold-950/40 px-1.5 py-0.5 text-[10px] uppercase tracking-[0.14em] text-gold-200">
               you
             </span>
           )}
@@ -214,7 +218,7 @@ function MemberRow({
             roleMut.mutate(e.target.value as "owner" | "admin" | "member")
           }
           disabled={roleMut.isPending}
-          className="rounded-md border border-white/10 bg-white/5 px-2 py-1 text-xs text-foreground outline-none focus:border-emerald-400/40"
+          className="rounded-md border border-border/70 bg-navy-800/70 px-2 py-1 text-xs text-foreground outline-none focus:border-gold-500/55"
         >
           {allowedRoles.map((r) => (
             <option key={r} value={r}>
@@ -286,7 +290,7 @@ function InvitationRow({
   }
   return (
     <div className="flex flex-wrap items-center gap-3 py-3">
-      <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-amber-200 ring-1 ring-amber-400/30">
+      <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border border-gold-500/40 bg-gold-950/40 text-gold-200">
         <Mail className="h-4 w-4" />
       </div>
       <div className="min-w-0 flex-1">
@@ -360,7 +364,7 @@ function InviteModal({ onClose }: { onClose: () => void }) {
   return (
     <>
       <motion.div
-        className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
+        className="fixed inset-0 z-40 bg-navy-950/80 backdrop-blur-md"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -375,16 +379,16 @@ function InviteModal({ onClose }: { onClose: () => void }) {
         <form
           onSubmit={onSubmit}
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-md rounded-2xl border border-white/10 bg-card/95 p-5 shadow-2xl backdrop-blur-xl"
+          className="surface-elevated w-full max-w-md rounded-lg border border-border/70 p-5"
         >
-          <div className="mb-4 flex items-center justify-between">
-            <div className="text-sm font-semibold text-foreground">
+          <div className="mb-4 flex items-center justify-between border-b border-border/60 pb-3">
+            <div className="font-display text-[1.15rem] font-normal tracking-tight text-foreground">
               {createdInviteId ? "Invitation ready" : "Invite teammate"}
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md p-1 text-muted-foreground hover:bg-white/5 hover:text-foreground"
+              className="rounded-md p-1 text-muted-foreground hover:bg-navy-800/70 hover:text-foreground"
             >
               <X className="h-4 w-4" />
             </button>
@@ -397,7 +401,7 @@ function InviteModal({ onClose }: { onClose: () => void }) {
                 They'll be able to sign up with this email and join your workspace
                 as <span className="text-foreground">{role}</span>.
               </p>
-              <div className="mt-3 flex items-center gap-2 rounded-md border border-white/10 bg-white/5 px-3 py-2">
+              <div className="mt-3 flex items-center gap-2 rounded-md border border-border/70 bg-navy-800/70 px-3 py-2">
                 <input
                   readOnly
                   value={inviteLink}
@@ -427,7 +431,7 @@ function InviteModal({ onClose }: { onClose: () => void }) {
                   onChange={(e) => setEmail(e.target.value)}
                   autoComplete="off"
                   placeholder="teammate@company.com"
-                  className="w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-emerald-400/40"
+                  className="w-full rounded-md border border-border/70 bg-navy-800/70 px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-gold-500/55"
                 />
               </label>
 
@@ -438,7 +442,7 @@ function InviteModal({ onClose }: { onClose: () => void }) {
                 <select
                   value={role}
                   onChange={(e) => setRole(e.target.value as "admin" | "member")}
-                  className="w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-foreground outline-none focus:border-emerald-400/40"
+                  className="w-full rounded-md border border-border/70 bg-navy-800/70 px-3 py-2 text-sm text-foreground outline-none focus:border-gold-500/55"
                 >
                   <option value="member">Member — can view dashboard</option>
                   <option value="admin">Admin — can manage integrations + team</option>
@@ -446,7 +450,7 @@ function InviteModal({ onClose }: { onClose: () => void }) {
               </label>
 
               {error && (
-                <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
                   {error === "already_member"
                     ? "This person is already a member of the workspace."
                     : error}
